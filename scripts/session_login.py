@@ -1,7 +1,7 @@
 """会话池登录 CLI：有头浏览器人工登录 -> storage_state 加密入池。
 
 登录判定：该 source 的必需 cookie 齐全（fengniao 要求 token cookie）。
-完成后自动：入池 -> 探活 -> 同步 config.yaml（凤鸟过渡双写）。
+完成后自动：入池 -> 探活 -> 同步 config.yaml（风鸟过渡双写）。
 
 用法（在有桌面环境的部署机上）：
     cd /opt/ARL && venv/bin/python scripts/session_login.py \

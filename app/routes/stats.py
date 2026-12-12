@@ -20,11 +20,13 @@ class StatsSummary(ARLResource):
                 return 0
 
         resolved_domains = count('domain', {"resolve_status": "resolved"})
-        vulns = count('vulnerability') + count('nuclei_vul')
+        # 漏洞扫描已下线；保留字段以兼容旧客户端。
+        vulns = 0
+        visible_tasks = {"archived": {"$ne": True}}
         try:
-            tasks = conn('task').count_documents({})
-            running_tasks = conn('task').count_documents({
-                "status": {"$nin": ["done", "error", "stop"]}})
+            tasks = conn('task').count_documents(visible_tasks)
+            running_tasks = conn('task').count_documents(
+                {"$and": [visible_tasks, {"status": {"$nin": ["done", "error", "stop"]}}]})
         except Exception:
             tasks = running_tasks = 0
         fingerprints = 0
@@ -38,6 +40,9 @@ class StatsSummary(ARLResource):
         except Exception:
             fingerprints = 0
         judged_sites = count('site', {"ai_state": "judged"})
+        # wih 里的 domain/all_url/url 是资源线索证据，不是敏感规则命中；
+        # 卡片口径必须与线索总数分开，避免把 URL 数当敏感信息数
+        wih_total = count('wih')
 
         data = {
             "domains": count('domain'),
@@ -46,7 +51,13 @@ class StatsSummary(ARLResource):
             "sites": count('site', visible_site_query({})),
             "urls": count('fileleak'),
             "certs": count('cert'),
-            "wih": count('wih'),
+            "wih": wih_total,
+            "wih_total": wih_total,
+            "wih_domain_clues": count('wih', {"record_type": "domain"}),
+            "wih_all_urls": count('wih', {"record_type": "all_url"}),
+            "wih_url_clues": count('wih', {"record_type": "url"}),
+            "sensitive_findings": count('wih', {
+                "record_type": {"$nin": ["domain", "all_url", "url"]}}),
             "vulns": vulns,
             "tasks": tasks,
             "running_tasks": running_tasks,

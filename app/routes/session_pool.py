@@ -149,7 +149,7 @@ class SessionSetToken(ARLResource):
     @auth
     @ns.expect(token_model)
     def post(self):
-        """直贴 token / cookie 串入池（推荐路径）：解析→入池→探活→凤鸟同步 config"""
+        """直贴 token / cookie 串入池（推荐路径）：解析→入池→探活→风鸟同步 config"""
         args = self.parse_args(token_model)
         source = str(args.get("source") or "").strip()
         account = str(args.get("account") or "").strip()

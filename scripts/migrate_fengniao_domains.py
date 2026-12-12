@@ -1,4 +1,4 @@
-"""检查历史 asset_domain 中凤鸟来源的遗留数据（默认仅报告）。
+"""检查历史 asset_domain 中风鸟来源的遗留数据（默认仅报告）。
 
 背景：fengniao 采集流程曾按 group_id 写 asset_domain，但该流程没有
 task_id/scope_id，写入记录对资产域不可见，属死数据；现采集阶段不再写
@@ -26,7 +26,7 @@ def main():
     conn = utils.conn_db("asset_domain")
     total = conn.count_documents({})
     legacy_total = conn.count_documents(legacy_query)
-    print("asset_domain 总数={}，凤鸟来源遗留={}".format(total, legacy_total))
+    print("asset_domain 总数={}，风鸟来源遗留={}".format(total, legacy_total))
     if not legacy_total:
         print("无需处理")
         return

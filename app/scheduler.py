@@ -282,7 +282,7 @@ def run_forever():
         # 计划任务调度
         task_schedule.task_scheduler()
 
-        # 凤鸟 token 到期预警（旁路能力，失败不影响调度）
+        # 风鸟 token 到期预警（旁路能力，失败不影响调度）
         try:
             from app.utils.token_watch import check_fengniao_token
             check_fengniao_token()

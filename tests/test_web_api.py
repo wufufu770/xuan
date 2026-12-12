@@ -42,7 +42,7 @@ def web(monkeypatch, tmp_path):
     monkeypatch.setattr(session_pool, "utils", utils_pkg)
     monkeypatch.setenv("ARL_SESSION_KEY", "web-test-key")
 
-    # 凤鸟/引擎配置指向 tmp yaml（避免污染测试用 app/config.yaml）
+    # 风鸟/引擎配置指向 tmp yaml（避免污染测试用 app/config.yaml）
     import app.routes.engines as engines_mod
     import app.routes.fengniao as fengniao_mod
     import app.routes.session_pool as session_pool_routes
@@ -158,7 +158,7 @@ def test_session_pool_register_import_status(web):
                        json={"source": "fengniao", "account": "ops1"}, headers=headers)
     assert resp.get_json()["code"] == 200
 
-    # 导入登录态（凤鸟：带 token cookie）
+    # 导入登录态（风鸟：带 token cookie）
     state = {"cookies": [{"name": "token", "value": _jwt(time.time() + 86400)}],
              "origins": []}
     resp = client.post("/api/session_pool/import_state/",

@@ -31,7 +31,7 @@ PROTOCOL_VERSION = "2024-11-05"
 TOOLS = [
     {
         "name": "arl_stats",
-        "description": "平台统计与健康：任务成功率、资产总量、凤鸟 token 剩余时长",
+        "description": "平台统计与健康：任务成功率、资产总量、风鸟 token 剩余时长",
         "inputSchema": {"type": "object", "properties": {}},
     },
     {

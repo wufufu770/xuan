@@ -1,5 +1,6 @@
 app/config.yaml
 app/config.yaml.bak-local
+app/dicts/blackdomain_local.txt
 app/tmp*/
 app/tools/phantomjs
 *.bak-*

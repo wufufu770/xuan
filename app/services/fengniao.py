@@ -1,4 +1,4 @@
-"""美亚凤鸟（riskbird.com）企业情报采集。
+"""美亚风鸟（riskbird.com）企业情报采集。
 
 逆向结论（2026-10-27 实测验证）：
 1. 公司名 -> entid：GET /riskbird-api/api/v1/companies/fast-search?key=<kw>&queryType=1&limit=5
@@ -192,7 +192,7 @@ def _collect_node(ent_name, entid, session, max_records=None):
     return node_data, order_no
 
 
-def collect_group(keyword, entid=None, ent_name=None, max_depth=4, min_ratio=100.0,
+def collect_group(keyword, entid=None, ent_name=None, max_depth=3, min_ratio=100.0,
                   max_companies=None, max_records=None, on_progress=None):
     """控股集团 BFS 采集：沿 100%（可调）控股链向下穿透，最多 max_depth 层。
 
@@ -206,7 +206,7 @@ def collect_group(keyword, entid=None, ent_name=None, max_depth=4, min_ratio=100
         candidates = search_ent(keyword, limit=3)
         exact = [c for c in candidates if c.get("entName") == (ent_name or keyword)]
         if not candidates:
-            raise FengniaoError("凤鸟未找到企业：{}".format(keyword))
+            raise FengniaoError("风鸟未找到企业：{}".format(keyword))
         picked = exact[0] if exact else candidates[0]
         entid, ent_name = picked["entid"], picked["entName"]
 
@@ -282,7 +282,7 @@ def collect_company(keyword, entid=None, ent_name=None, max_records=None):
         candidates = search_ent(keyword, limit=3)
         exact = [c for c in candidates if c.get("entName") == (ent_name or keyword)]
         if not candidates:
-            raise FengniaoError("凤鸟未找到企业：{}".format(keyword))
+            raise FengniaoError("风鸟未找到企业：{}".format(keyword))
         picked = exact[0] if exact else candidates[0]
         entid, ent_name = picked["entid"], picked["entName"]
 
@@ -339,7 +339,7 @@ def collect_and_save(keyword, group_id=None, entid=None, ent_name=None, max_reco
 
 
 def collect_group_and_save(keyword, entid=None, ent_name=None, group_id=None,
-                           max_depth=4, min_ratio=100.0,
+                           max_depth=3, min_ratio=100.0,
                            max_companies=None, max_records=None, on_progress=None):
     """控股集团采集并入库。
 
@@ -381,7 +381,7 @@ def collect_group_and_save(keyword, entid=None, ent_name=None, group_id=None,
 if __name__ == "__main__":
     import sys
     target = sys.argv[1] if len(sys.argv) > 1 else "科大讯飞股份有限公司"
-    depth = int(sys.argv[2]) if len(sys.argv) > 2 else 4
+    depth = int(sys.argv[2]) if len(sys.argv) > 2 else 3
     cap = int(sys.argv[3]) if len(sys.argv) > 3 else 0
     group = collect_group(target, max_depth=depth, min_ratio=100.0,
                           max_companies=cap or None,

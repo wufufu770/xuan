@@ -1,4 +1,4 @@
-"""凤鸟 token 到期看门。
+"""风鸟 token 到期看门。
 
 到期前 24 小时（以及已过期）时经统一告警分发提醒重新登录；
 alert_state 集合做 12 小时冷却，避免每个调度周期（58 秒）重复轰炸。
@@ -45,10 +45,10 @@ def _check_fengniao_token(now=None, notify=None):
         return None
 
     exp_text = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(expires))
-    text = ("凤鸟 token 预计 {} 过期（剩余 {:.1f} 小时）。\n"
+    text = ("风鸟 token 预计 {} 过期（剩余 {:.1f} 小时）。\n"
             "请在 数据源管理 页重新登录刷新，过期后企业情报采集将失败。".format(
                 exp_text, hours_left))
-    (notify or send_alert)("凤鸟 token 即将过期", text)
+    (notify or send_alert)("风鸟 token 即将过期", text)
     conn_db("alert_state").update_one(
         {"key": STATE_KEY},
         {"$set": {"last_sent_ts": now, "last_alert": text,

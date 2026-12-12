@@ -5,7 +5,7 @@ Android 链路（全部实测可用）：
   名称搜索   GET https://sj.qq.com/search?q=<kw>（SSR 页含 appdetail/<pkg> 链接）
   详情+直链  GET https://a.app.qq.com/o/simple.jsp?pkgname=<pkg>（必须移动 UA）
              页面 JSON appDetail 含 developer/appName/versionName/apkUrl/apkUrl64/
-             fileSize/apkMd5；developer 与凤鸟公司名比对 = 防假冒核心校验
+             fileSize/apkMd5；developer 与风鸟公司名比对 = 防假冒核心校验
   APK 下载   apkUrl 302 -> 腾讯 CDN，application/vnd.android.package-archive
 
 iOS 链路：

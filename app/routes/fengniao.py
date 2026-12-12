@@ -1,5 +1,5 @@
 # -*- coding:UTF-8 -*-
-"""凤鸟企业情报：凭证配置、企业搜索、控股集团异步采集与资产入组。
+"""风鸟企业情报：凭证配置、企业搜索、控股集团异步采集与资产入组。
 
 采集在线程内异步执行（web 不被长时间阻塞），任务进度写入 Mongo，
 前端轮询 job 状态。token 每次请求直读 config.yaml，跨 gunicorn worker 生效。
@@ -22,7 +22,7 @@ from app.utils.audit import audit
 from app.utils.yamlconf import locked_update as _locked_update
 from app.services import fengniao
 
-ns = Namespace('fengniao', description="美亚凤鸟企业情报")
+ns = Namespace('fengniao', description="美亚风鸟企业情报")
 logger = get_logger()
 
 _job_slots = threading.BoundedSemaphore(2)
@@ -147,9 +147,9 @@ collect_model = ns.model('FengniaoCollect', {
     'keyword': fields.String(required=True, description="母公司名称"),
     'entid': fields.String(description="已知企业 entid"),
     'ent_name': fields.String(description="已知企业名"),
-    'max_depth': fields.Integer(default=4),
+    'max_depth': fields.Integer(default=3),
     'min_ratio': fields.Float(default=100.0),
-    'max_companies': fields.Integer(default=20),
+    'max_companies': fields.Integer(default=0),
     'max_records': fields.Integer(default=500),
 })
 
@@ -210,11 +210,11 @@ class FengniaoCollect(ARLResource):
         if not keyword and not entid:
             return _ret({'error': 'keyword 或 entid 至少提供一个'}, message='缺少查询企业', code=400)
         if not _token_from_yaml():
-            return _ret({'error': '请先在 AI 与集成配置凤鸟 Token'}, message='未配置凤鸟 Token', code=400)
+            return _ret({'error': '请先在 AI 与集成配置风鸟 Token'}, message='未配置风鸟 Token', code=400)
         params = {
-            'max_depth': _safe_int(args.get('max_depth'), 4, 0, 4),
+            'max_depth': _safe_int(args.get('max_depth'), 3, 0, 3),
             'min_ratio': _safe_float(args.get('min_ratio'), 100.0, 50.0, 100.0),
-            'max_companies': _safe_int(args.get('max_companies'), 20, 1, 20),
+            'max_companies': _safe_int(args.get('max_companies'), 0, 0, 1000000),
             'max_records': _safe_int(args.get('max_records'), 500, 50, 500),
         }
         job_oid = ObjectId()
@@ -258,7 +258,7 @@ groups_parser.add_argument('limit', type=int, default=10, location='args')
 class FengniaoGroups(ARLResource):
     @auth
     def get(self):
-        limit = _safe_int(groups_parser.parse_args().get('limit'), 10, 1, 30)
+        limit = _safe_int(groups_parser.parse_args().get('limit'), 10, 1, 500)
         items = []
         cursor = utils.conn_db('fengniao_group').find(
             {}, {'root': 1, 'companies': 1, 'failed': 1, 'create_time': 1}
@@ -355,7 +355,7 @@ class FengniaoAttachScope(ARLResource):
                 scope = None
             if not scope:
                 return _ret({'error': '资产分组不存在'}, message='资产分组不存在', code=404)
-        root_name = (group.get('root') or {}).get('entName') or '凤鸟集团'
+        root_name = (group.get('root') or {}).get('entName') or '风鸟集团'
         if not scope:
             scope_doc = {
                 'name': root_name, 'scope_type': 'domain',
@@ -371,7 +371,7 @@ class FengniaoAttachScope(ARLResource):
                 {'$set': {'scope_array': merged, 'scope': ','.join(merged)}})
         now = curr_date()
         task_doc = {
-            'name': '凤鸟-' + root_name, 'target': roots[0], 'start_time': now,
+            'name': '风鸟-' + root_name, 'target': roots[0], 'start_time': now,
             'end_time': now, 'status': 'done', 'type': 'domain', 'task_tag': 'fengniao',
             'options': {}, 'service': [], 'workflow_phase': 'done',
             'related_scope_id': scope_id, 'create_time': now,

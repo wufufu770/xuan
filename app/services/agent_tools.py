@@ -243,7 +243,7 @@ TOOLS = [
      "handler": tool_search_assets, "danger": False},
 
     {"name": "asset_ext_query",
-     "description": "检索企业情报资产：APP / 小程序 / ICP 备案（来自凤鸟企业采集）",
+     "description": "检索企业情报资产：APP / 小程序 / ICP 备案（来自风鸟企业采集）",
      "parameters": {"type": "object", "properties": {
          "kind": {"type": "string", "enum": ["app", "miniprogram", "icp"]},
          "keyword": {"type": "string", "description": "企业名或条目名关键字"},
@@ -291,7 +291,7 @@ TOOLS = [
      "parameters": {"type": "object", "properties": {
          "target": {"type": "string"}, "cron": {"type": "string"},
          "policy_name": {"type": "string"},
-         "task_tag": {"type": "string", "enum": ["task", "risk_cruising"]}},
+         "task_tag": {"type": "string", "enum": ["task"]}},
          "required": ["target"]},
      "handler": tool_schedule_scan, "danger": True},
 

@@ -1,0 +1,9 @@
+# 本地禁测名单（SRC 禁止测试的站点写在这里）
+# 格式：一行一个域名；带前导点 = 只匹配子域；不带点 = 域名本身及后缀匹配
+# 示例：
+#   .pay.example.com     （拦截 pay.example.com 及其所有子域）
+#   example.com          （拦截 example.com 及以它结尾的域名）
+# 修改后立即生效（自动热加载），无需重启服务
+#
+# 部署时复制为同目录下的 blackdomain_local.txt 再填写；
+# blackdomain_local.txt 属于部署数据，已被 .gitignore 排除，不要提交。

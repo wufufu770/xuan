@@ -93,7 +93,7 @@ def test_set_token_pure_jwt_fengniao(env):
     body = resp.get_json()
     assert body["code"] == 200
     assert body["data"]["ok"] is True                    # 探活通过（token cookie 存在）
-    assert body["data"]["config_synced"] is True         # 凤鸟同步 config.yaml
+    assert body["data"]["config_synced"] is True         # 风鸟同步 config.yaml
     assert body["data"]["expires_hint"] > time.time() + 7000
     assert body["data"]["cookie_names"] == ["token"]
 

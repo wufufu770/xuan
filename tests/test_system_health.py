@@ -1,4 +1,4 @@
-"""system_health 健康指标测试（假 DB + 凤鸟解析 Mock）。"""
+"""system_health 健康指标测试（假 DB + 风鸟解析 Mock）。"""
 
 import time
 

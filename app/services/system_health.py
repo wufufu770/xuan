@@ -1,7 +1,7 @@
 """平台自身健康指标（可观测性最小版）。
 
 供 stats/summary 的 health 段消费：近期任务成败、活跃 token 数、
-凤鸟 token 剩余有效期。所有子查询独立容错，单项失败不影响整体。
+风鸟 token 剩余有效期。所有子查询独立容错，单项失败不影响整体。
 """
 
 import time
@@ -41,7 +41,7 @@ def collect_health():
     except Exception:
         health["api_token_active"] = None
 
-    # 凤鸟 token 剩余有效期（负数=已过期）
+    # 风鸟 token 剩余有效期（负数=已过期）
     feng = {"configured": False, "expires_ts": 0, "expires_in_hours": None}
     try:
         from app.routes.fengniao import _token_from_yaml

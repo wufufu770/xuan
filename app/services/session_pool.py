@@ -1,11 +1,11 @@
-"""会话池原型：cookie 会话型数据源（凤鸟等）的登录态托管。
+"""会话池原型：cookie 会话型数据源（风鸟等）的登录态托管。
 
 设计对应方案书 5.3-5.4：
 - 每个 (source, account) 一个持久化 Chrome profile（user-data-dir），
   Chrome 复用发行包内的 Chrome for Testing（Config.KATANA_CHROME_PATH）
 - operator 登录一次 -> storage_state 导出 -> Fernet 加密存 session_account
   集合（密钥派生自 ARL_SESSION_KEY 环境变量，缺省用 ARL_API_KEY）
-- 探活：按 source 注册的必需 cookie 名做完整性检查（凤鸟要求 token），
+- 探活：按 source 注册的必需 cookie 名做完整性检查（风鸟要求 token），
   网络级探活由数据源消费方自行承担
 - 消费：resolve_fengniao_token 优先读池，config.yaml 为过渡兼容回退
 - 租约：同一浏览器单元（profile）同时只允许一个持有者（Playwright 限制）
@@ -239,7 +239,7 @@ def pool_status():
 # ----------------------------------------------- fengniao 供给 ----
 
 def resolve_fengniao_token():
-    """凤鸟 token 供给顺序：会话池（真源）-> config.yaml（过渡兼容）。
+    """风鸟 token 供给顺序：会话池（真源）-> config.yaml（过渡兼容）。
 
     任何池侧异常都回退到 config，绝不影响采集主流程。
     """

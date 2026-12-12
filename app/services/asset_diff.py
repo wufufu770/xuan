@@ -6,7 +6,7 @@
 
 快照维度（方案书 369:6 六信号）：新增子域（domains）、端口（ports）、
 指纹（sites）、页面标题（titles）、证书到期（certs，含临期窗口）、
-新增 APP（apps，源自凤鸟集团 app 台账）。单列表上限 MAX_ITEMS，
+新增 APP（apps，源自风鸟集团 app 台账）。单列表上限 MAX_ITEMS，
 超出标记 truncated——diff 用于发现"新增/消失/变化"，截断不影响告警语义。
 旧格式快照缺新维度键时按"基线补齐"处理：本轮只建基线不告警。
 """
@@ -89,14 +89,14 @@ def cert_expiring_hosts(cert_keys, now=None, warn_days=None):
 
 
 def _app_key(row):
-    """凤鸟 app 台账行 -> 去重键（appname，缺失则跳过）。"""
+    """风鸟 app 台账行 -> 去重键（appname，缺失则跳过）。"""
     name = str(row.get("appname") or row.get("name") or "").strip()
     return name
 
 
 def collect_scope_fingerprint(scope_id, cert_fetcher=None):
     """采集资产组当前指纹：domains / ip:port / site|指纹 / site|标题 /
-    ip:port|证书到期 / APP 名（凤鸟集团台账）。
+    ip:port|证书到期 / APP 名（风鸟集团台账）。
 
     cert_fetcher 为测试注入点，默认 _default_cert_end_date（真实 TLS 握手）。
     """
@@ -140,7 +140,7 @@ def collect_scope_fingerprint(scope_id, cert_fetcher=None):
         if end_date:
             certs.add("{}|{}".format(target, end_date))
 
-    # 新增 APP：凤鸟集团台账（companies[].asset_scope_id 关联本组）中已入组节点的 app
+    # 新增 APP：风鸟集团台账（companies[].asset_scope_id 关联本组）中已入组节点的 app
     apps = set()
     for group in conn("fengniao_group").find({"companies.asset_scope_id": scope_id}):
         for node in group.get("companies") or []:

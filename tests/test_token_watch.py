@@ -1,4 +1,4 @@
-"""凤鸟 token 到期看门测试（状态机：新鲜/临期/冷却/已过期/无 token）。"""
+"""风鸟 token 到期看门测试（状态机：新鲜/临期/冷却/已过期/无 token）。"""
 
 import time
 
@@ -49,7 +49,7 @@ def test_expiring_token_alerts_once_then_cooldown(db, yaml_token, monkeypatch):
 
     text = token_watch.check_fengniao_token(now=now)
     assert text and "10.0 小时" in text
-    assert sent == ["凤鸟 token 即将过期"]
+    assert sent == ["风鸟 token 即将过期"]
     assert db.conn_db("alert_state").find_one({"key": token_watch.STATE_KEY})
 
     # 冷却期内同状态不再发送

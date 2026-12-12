@@ -1,5 +1,5 @@
 # -*- coding:UTF-8 -*-
-"""APP 下载中心：凤鸟情报 app 列表、商店链接解析、APK 落盘下载与分发。
+"""APP 下载中心：风鸟情报 app 列表、商店链接解析、APK 落盘下载与分发。
 
 数据流：fengniao_intel.app[] --enrich--> app[].download（链接+可信度）
         --download job--> /opt/ARL/data/app_download/<公司>/<pkg>.apk + appdl_file 文档
@@ -125,7 +125,7 @@ class AppdlApps(ARLResource):
     @auth
     @ns.expect(apps_parser)
     def get(self):
-        """凤鸟情报 app 列表（可选自动解析链接 enrich=N，未缓存的优先）。"""
+        """风鸟情报 app 列表（可选自动解析链接 enrich=N，未缓存的优先）。"""
         args = apps_parser.parse_args()
         # 单次最多解析 2 个：gunicorn sync worker 默认 30s 超时，超时会被强杀（502）。
         # 前端循环分批调用补完全量。
