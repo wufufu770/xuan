@@ -1,7 +1,8 @@
 """扫描引擎（策略）YAML 化：导出/导入/克隆。
 
-校验链与 /api/policy/add/ 完全一致（端口自定义、排除端口、PoC/弱口令
-插件白名单、各 config 按模型默认值补齐）——YAML 不引入绕过白名单的通道。
+校验链与 /api/policy/add/ 完全一致（端口自定义、排除端口、各 config 按模型
+默认值补齐）——YAML 不引入绕过校验的通道。旧 NPoC POC / 弱口令插件流水线已下线，
+导入的 YAML 若仍带 poc_config / brute_config，按 /policy/add/ 的做法直接忽略。
 """
 
 import yaml
@@ -18,7 +19,6 @@ from .policy import (
     ip_config_fields,
     site_config_fields,
     scope_config_fields,
-    _update_plugin_config,
     AddARLPolicy,
 )
 from app.modules import ErrorMsg
@@ -54,13 +54,8 @@ def _normalize_policy_payload(policy):
     site_config = policy.pop("site_config", {}) or {}
     site_config = updater(site_config, site_config_fields)
 
-    poc_config = _update_plugin_config(policy.pop("poc_config", []) or [])
-    if isinstance(poc_config, str):
-        return None, utils.build_ret(poc_config, {})
-
-    brute_config = _update_plugin_config(policy.pop("brute_config", []) or [])
-    if isinstance(brute_config, str):
-        return None, utils.build_ret(brute_config, {})
+    policy.pop("poc_config", None)
+    policy.pop("brute_config", None)
 
     scope_config = updater(policy.pop("scope_config", {}) or {},
                            scope_config_fields)
@@ -69,8 +64,6 @@ def _normalize_policy_payload(policy):
         "domain_config": domain_config,
         "ip_config": ip_config,
         "site_config": site_config,
-        "poc_config": poc_config,
-        "brute_config": brute_config,
         "file_leak": fields.boolean(policy.pop("file_leak", False)),
         "npoc_service_detection": fields.boolean(
             policy.pop("npoc_service_detection", False)),

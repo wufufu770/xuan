@@ -17,8 +17,6 @@ POLICY_FULL = {
     "ip_config": {"port_scan": True, "port_scan_type": "test",
                   "ssl_cert": False, "site_identify": True},
     "site_config": {"site_capture": False},
-    "poc_config": [],
-    "brute_config": [],
 }
 
 
@@ -36,8 +34,9 @@ def test_graph_phases_and_states():
     assert nodes["ssl_cert"]["state"] == "disabled"
     assert nodes["find_site"]["state"] == "enabled"
     assert nodes["site_capture"]["state"] == "disabled"
-    assert nodes["poc_run"]["state"] == "disabled"             # poc_config 为空
-    assert nodes["weak_brute"]["state"] == "disabled"
+    # 旧 NPoC POC / 弱口令流水线已下线，执行图不再出现这两个阶段
+    assert "poc_run" not in nodes and "weak_brute" not in nodes
+    assert nodes["npoc_service_detection"]["state"] == "auto"     # 策略未显式给出该开关
     assert nodes["ai_judge"]["state"] == "auto"                # 无显式选项键
 
     # 边：阶段内顺序 + 阶段间衔接

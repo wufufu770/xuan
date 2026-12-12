@@ -37,11 +37,10 @@ PHASE_STAGES = {
         "bface_discover",
     ],
     "post": [
-        "file_leak", "nuclei_scan", "wayback_backtrack", "bing_deep",
+        "file_leak", "wayback_backtrack", "bing_deep",
         "js_deep", "framework_probe", "shadow_tag", "ai_judge",
     ],
-    "post_finalize": ["npoc_service_detection", "poc_run", "weak_brute",
-                      "findvhost", "common_run"],
+    "post_finalize": ["npoc_service_detection", "findvhost", "common_run"],
 }
 
 # 选项键 -> 控制的阶段列表
@@ -75,11 +74,6 @@ def _stage_state(stage, options):
                         scan_type != "full":
                     return "disabled"
             return "enabled" if enabled else "disabled"
-    # 特殊条件阶段
-    if stage == "poc_run":
-        return "enabled" if options.get("poc_config") else "disabled"
-    if stage == "weak_brute":
-        return "enabled" if options.get("brute_config") else "disabled"
     return "auto"
 
 

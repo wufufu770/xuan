@@ -73,6 +73,9 @@ def test_yaml_export_round_trip(env):
     imported = env["db"].conn_db("policy").find_one({"_id": ObjectId(new_id)})
     assert imported["name"] == "imported-engine"
     assert imported["policy"]["ip_config"]["port_scan_type"] == "test"
+    # 旧版导出的 YAML 仍带 poc_config / brute_config，导入时按已下线处理、直接忽略
+    assert "poc_config" not in imported["policy"]
+    assert "brute_config" not in imported["policy"]
 
 
 def test_yaml_import_rejects_missing_policy_node(env):
