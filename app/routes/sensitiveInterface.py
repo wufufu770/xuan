@@ -34,6 +34,10 @@ query_parser.add_argument("q", type=str, default="", location="args")
 query_parser.add_argument("tag", type=str, default="", location="args")
 query_parser.add_argument("source", type=str, default="", location="args")
 query_parser.add_argument("confidence", type=str, default="", location="args")
+query_parser.add_argument("status_code", type=int, location="args")
+query_parser.add_argument("method", type=str, default="", location="args")
+query_parser.add_argument("min_score", type=int, location="args")
+query_parser.add_argument("max_score", type=int, location="args")
 query_parser.add_argument("order", type=str, default="-score", location="args")
 
 
@@ -62,6 +66,10 @@ def _run_query(args, export=False):
         tag_code=args.get("tag"),
         source=args.get("source"),
         confidence=args.get("confidence"),
+        status_code=args.get("status_code"),
+        method=args.get("method"),
+        min_score=args.get("min_score"),
+        max_score=args.get("max_score"),
         order=args.get("order"),
         max_size=100000 if export else 500,
     )

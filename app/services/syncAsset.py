@@ -92,6 +92,35 @@ class SyncAsset(object):
         update_data["update_date"] = utils.curr_date_obj()
         collection.update_one(query, {"$set": update_data})
 
+    def _update_existing_wih(self, collection, query, old, data):
+        update_data = copy.deepcopy(data)
+        for field in ("_id", "save_date", "scope_id"):
+            update_data.pop(field, None)
+
+        singular_fields = {
+            "sources": "source",
+            "collectors": "collector",
+            "evidence_sources": "evidence_source",
+            "discovered_urls": "discovered_from",
+        }
+        for field, singular in singular_fields.items():
+            merged = self._merge_list_values(
+                old.get(field) or old.get(singular),
+                update_data.get(field) or update_data.get(singular),
+            )
+            if merged:
+                update_data[field] = merged
+
+        task_ids = self._merge_list_values(
+            old.get("task_ids") or old.get("task_id"),
+            update_data.get("task_ids") or update_data.get("task_id"),
+        )
+        if task_ids:
+            update_data["task_ids"] = task_ids
+        update_data["task_id"] = update_data.get("task_id") or old.get("task_id") or ""
+        update_data["update_date"] = utils.curr_date_obj()
+        collection.update_one(query, {"$set": update_data})
+
     def _update_existing_site_quality(self, collection, query, old, data):
         update_data = {}
         quality_data = apply_site_quality(copy.deepcopy(data), previous=old)
@@ -212,8 +241,12 @@ class SyncAsset(object):
             query = {"scope_id": self.scope_id, category: data_content}
 
             if category == "wih":
-                query = {"scope_id": self.scope_id, "fnv_hash": data["fnv_hash"]}
-                data_content = data["fnv_hash"]
+                from app.services.commonTask import wih_asset_content_hash
+
+                data["asset_hash"] = wih_asset_content_hash(
+                    data.get("record_type"), data.get("content"))
+                query = {"scope_id": self.scope_id, "asset_hash": data["asset_hash"]}
+                data_content = data["asset_hash"]
 
             del data["_id"]
             data["scope_id"] = self.scope_id
@@ -247,11 +280,13 @@ class SyncAsset(object):
                         self.new_asset_map[category].append(new_item)
                     self.new_asset_counter[category] += 1
 
-            if old and category == "site" and not self.update_flag:
+            if old and category == "wih":
+                self._update_existing_wih(
+                    conn(dist_collection), query, old, data)
+            elif old and category == "site" and not self.update_flag:
                 self._update_existing_site_quality(
                     conn(dist_collection), query, old, data)
-
-            if old and self.update_flag:
+            elif old and self.update_flag:
                 if category == "site":
                     apply_site_quality(data, previous=old)
                 logger.debug("sync {}, update {}  {} -> {}".format(

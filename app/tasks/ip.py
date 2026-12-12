@@ -3,7 +3,7 @@ import copy
 import time
 from app import services
 from app.modules import ScanPortType, TaskStatus
-from app.services import fetchCert, run_risk_cruising, run_sniffer
+from app.services import fetchCert, run_sniffer
 from app import utils
 from app.services.commonTask import CommonTask, BaseUpdateTask, WebSiteFetch
 from app.config import Config
@@ -305,24 +305,6 @@ class IPTask(CommonTask):
             item["save_date"] = utils.curr_date()
             utils.conn_db('npoc_service').insert_one(item)
 
-    def brute_config(self):
-        plugins = []
-        brute_config = self.options.get("brute_config")
-        for x in brute_config:
-            if not x.get("enable"):
-                continue
-            plugins.append(x["plugin_name"])
-
-        if not plugins:
-            return
-        targets = self.site_list.copy()
-        targets += list(self.npoc_service_target_set)
-        result = run_risk_cruising(targets=targets, plugins=plugins)
-        for item in result:
-            item["task_id"] = self.task_id
-            item["save_date"] = utils.curr_date()
-            utils.conn_db('vuln').insert_one(item)
-
     def run(self):
         base_update = self.base_update_task
         base_update.update_task_field("start_time", utils.curr_date())
@@ -364,22 +346,6 @@ class IPTask(CommonTask):
             self.npoc_service_detection()
             elapse = time.time() - t1
             base_update.update_services("npoc_service_detection", elapse)
-
-        """ *** npoc 调用 """
-        if self.options.get("poc_config"):
-            base_update.update_task_field("status", "poc_run")
-            t1 = time.time()
-            web_site_fetch.risk_cruising(self.npoc_service_target_set)
-            elapse = time.time() - t1
-            base_update.update_services("poc_run", elapse)
-
-        """弱口令爆破服务"""
-        if self.options.get("brute_config"):
-            base_update.update_task_field("status", "weak_brute")
-            t1 = time.time()
-            self.brute_config()
-            elapse = time.time() - t1
-            base_update.update_services("weak_brute", elapse)
 
         # 加上统计信息
         self.insert_finger_stat()

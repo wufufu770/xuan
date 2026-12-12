@@ -1,3 +1,4 @@
+import re
 from bson import ObjectId
 from flask_restx import Resource, Api, reqparse, fields, Namespace
 from app.utils import get_logger, auth
@@ -16,6 +17,7 @@ base_search_fields = {
     'content_length': fields.Integer(description="body 长度"),
     'status_code': fields.Integer(description="状态码"),
     'title': fields.String(description="标题"),
+    'keyword': fields.String(description="全局关键词(URL/站点/标题/状态码)"),
     'redirect_location': fields.String(description="原始跳转地址"),
     'redirect_url': fields.String(description="绝对跳转地址"),
     'redirect_host': fields.String(description="跳转主机"),
@@ -37,8 +39,22 @@ def apply_fileleak_defaults(args):
     return args
 
 
+class FileLeakResource(FormalPipelineResource):
+    def build_db_query(self, args):
+        args = dict(args or {})
+        keyword = str(args.pop("keyword", "") or "").strip()
+        query = super().build_db_query(args)
+        if keyword:
+            regex = {"$regex": re.escape(keyword), "$options": "i"}
+            query.setdefault("$and", []).append({"$or": [
+                {field: regex}
+                for field in ("url", "site", "title", "status_code")
+            ]})
+        return query
+
+
 @ns.route('/')
-class ARLFileLeak(FormalPipelineResource):
+class ARLFileLeak(FileLeakResource):
     parser = get_arl_parser(base_search_fields, location='args')
 
     @auth

@@ -1488,7 +1488,8 @@ def _cached_collection(task_ids, custom_rules, cache_ttl=ANALYSIS_CACHE_TTL_ACTI
     return items, scanned, truncated, False
 
 
-def _matches_filters(item, query="", tag_code="", source="", confidence=""):
+def _matches_filters(item, query="", tag_code="", source="", confidence="",
+                     status_code=None, method="", min_score=None, max_score=None):
     query = str(query or "").strip().lower()
     if query:
         haystack = " ".join([
@@ -1503,6 +1504,23 @@ def _matches_filters(item, query="", tag_code="", source="", confidence=""):
         return False
     if confidence and item.get("confidence") != confidence:
         return False
+    if status_code is not None:
+        try:
+            if int(item.get("status_code")) != int(status_code):
+                return False
+        except (TypeError, ValueError):
+            return False
+    if method and str(item.get("method") or "").upper() != str(method).strip().upper():
+        return False
+    if min_score is not None or max_score is not None:
+        try:
+            score = float(item.get("score") or 0)
+            if min_score is not None and score < float(min_score):
+                return False
+            if max_score is not None and score > float(max_score):
+                return False
+        except (TypeError, ValueError):
+            return False
     return True
 
 
@@ -1536,7 +1554,7 @@ def build_summary(items):
     }
 
 
-def query_sensitive_interfaces(task_id=None, project_name=None, scope_id=None, page=1, size=20, query="", tag_code="", source="", confidence="", order="-score", max_size=500):
+def query_sensitive_interfaces(task_id=None, project_name=None, scope_id=None, page=1, size=20, query="", tag_code="", source="", confidence="", order="-score", max_size=500, status_code=None, method="", min_score=None, max_score=None):
     task_ids, scope = task_ids_for_scope(task_id=task_id, project_name=project_name, scope_id=scope_id)
     cache_ttl = scope.pop("_cache_ttl", ANALYSIS_CACHE_TTL_ACTIVE)
     custom_rules = load_custom_rules(enabled_only=True)
@@ -1544,7 +1562,13 @@ def query_sensitive_interfaces(task_id=None, project_name=None, scope_id=None, p
         task_ids, custom_rules, cache_ttl=cache_ttl
     )
     summary = build_summary(items)
-    filtered = [item for item in items if _matches_filters(item, query, tag_code, source, confidence)]
+    filtered = [
+        item for item in items
+        if _matches_filters(
+            item, query, tag_code, source, confidence,
+            status_code, method, min_score, max_score,
+        )
+    ]
     filtered = _sort_items(filtered, order)
     page = max(int(page or 1), 1)
     size = min(max(int(size or 20), 1), max(int(max_size or 500), 1))

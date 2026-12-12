@@ -21,16 +21,25 @@ from app.services.edgeAsset import (
 )
 from app.services.assetPolicy import classify_waf_evidence
 from app.services.resourceBudget import acquire as acquire_resource_budget
+from app.services.pythonHttpProbe import (
+    mark_httpx_cli_failed,
+    mark_httpx_cli_healthy,
+    python_probe_targets,
+    should_use_python_httpx,
+    uncovered_targets,
+)
 
 logger = utils.get_logger()
 
 
 class HttpxBatchResult(list):
-    def __init__(self, values=None, complete=True, error="", timed_out=False):
+    def __init__(self, values=None, complete=True, error="", timed_out=False, **metadata):
         super().__init__(values or [])
         self.complete = bool(complete)
         self.error = str(error or "")
         self.timed_out = bool(timed_out)
+        for key, value in metadata.items():
+            setattr(self, key, value)
 
 
 def _chunked(items, size):
@@ -62,6 +71,7 @@ class AssetSeedProbe(object):
         self.httpx_retry_count = 0
         self.httpx_recovered_batch_count = 0
         self.httpx_failed_target_count = 0
+        self.python_fallback_count = 0
         self.preprobe_cdn_domain_count = 0
         self.preprobe_owned_cdn_domain_count = 0
         self.preprobe_skipped_provider_domain_count = 0
@@ -79,7 +89,23 @@ class AssetSeedProbe(object):
 
     def _run_httpx_batch(self, targets, ports=None, timeout=None):
         if not targets:
-            return []
+            return HttpxBatchResult()
+
+        if should_use_python_httpx(Config.HTTPX_BIN):
+            with acquire_resource_budget("tool:httpx", task_id=self.task_id):
+                results = python_probe_targets(
+                    targets,
+                    ports=ports,
+                    threads=Config.ASSET_SEED_HTTPX_THREADS,
+                    timeout=Config.ASSET_SEED_HTTPX_TIMEOUT,
+                )
+            self.python_fallback_count += len(targets)
+            return HttpxBatchResult(
+                results,
+                complete=True,
+                fallback_used=True,
+                fallback_target_count=len(targets),
+            )
 
         input_text = "\n".join(targets) + "\n"
         command = [
@@ -107,43 +133,47 @@ class AssetSeedProbe(object):
         if ports:
             command.extend(["-ports", ports])
 
+        timeout = timeout or max(30, min(
+            int(getattr(Config, "ASSET_SEED_HTTPX_BATCH_TIMEOUT", 120)),
+            Config.ASSET_SEED_HTTPX_TIMEOUT * max(len(targets), 1)
+        ))
         timed_out = False
         error = ""
-        with acquire_resource_budget("tool:httpx", task_id=self.task_id):
-            proc = subprocess.Popen(
-                command,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                stdin=subprocess.PIPE,
-                start_new_session=True,
-                text=True
-            )
-            timeout = timeout or max(30, min(
-                int(getattr(Config, "ASSET_SEED_HTTPX_BATCH_TIMEOUT", 120)),
-                Config.ASSET_SEED_HTTPX_TIMEOUT * max(len(targets), 1)
-            ))
-            try:
-                stdout, stderr = proc.communicate(input=input_text, timeout=timeout)
-            except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGTERM)
+        stdout = ""
+        stderr = ""
+        try:
+            with acquire_resource_budget("tool:httpx", task_id=self.task_id):
+                proc = subprocess.Popen(
+                    command,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    stdin=subprocess.PIPE,
+                    start_new_session=True,
+                    text=True
+                )
                 try:
-                    stdout, stderr = proc.communicate(timeout=5)
+                    stdout, stderr = proc.communicate(input=input_text, timeout=timeout)
                 except subprocess.TimeoutExpired:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                    stdout, stderr = proc.communicate()
-                warning = "asset_seed_probe httpx timeout after {}s".format(timeout)
-                timed_out = True
-                error = warning
-                logger.warning(warning)
+                    os.killpg(proc.pid, signal.SIGTERM)
+                    try:
+                        stdout, stderr = proc.communicate(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                        stdout, stderr = proc.communicate()
+                    error = "asset_seed_probe httpx timeout after {}s".format(timeout)
+                    timed_out = True
+                    logger.warning(error)
 
-        if proc.returncode not in (0, None) and not timed_out:
-            warning = "asset_seed_probe httpx exit {}: {}".format(
-                proc.returncode, (stderr or "").strip()[-500:])
-            error = warning
-            logger.warning(warning)
+            if proc.returncode not in (0, None) and not timed_out:
+                error = "asset_seed_probe httpx exit {}: {}".format(
+                    proc.returncode, (stderr or "").strip()[-500:])
+                logger.warning(error)
+        except Exception as exc:
+            error = "asset_seed_probe httpx launch failed: {}".format(exc)
+            logger.warning(error)
 
         results = []
-        for line in stdout.splitlines():
+        for line in (stdout or "").splitlines():
             line = line.strip()
             if not line:
                 continue
@@ -151,11 +181,39 @@ class AssetSeedProbe(object):
                 results.append(json.loads(line))
             except ValueError:
                 logger.debug("asset_seed_probe httpx bad json: {}".format(line[:200]))
+
+        if not error:
+            mark_httpx_cli_healthy(Config.HTTPX_BIN)
+            return HttpxBatchResult(results, complete=True)
+
+        mark_httpx_cli_failed(Config.HTTPX_BIN, error)
+        unresolved = uncovered_targets(targets, results)
+        if not unresolved:
+            return HttpxBatchResult(results, complete=True, cli_error=error)
+        try:
+            with acquire_resource_budget("tool:httpx", task_id=self.task_id):
+                fallback_results = python_probe_targets(
+                    unresolved,
+                    ports=ports,
+                    threads=Config.ASSET_SEED_HTTPX_THREADS,
+                    timeout=Config.ASSET_SEED_HTTPX_TIMEOUT,
+                )
+        except Exception as exc:
+            return HttpxBatchResult(
+                results,
+                complete=False,
+                error="{}; python fallback failed: {}".format(error, exc),
+                timed_out=timed_out,
+            )
+        self.python_fallback_count += len(unresolved)
+        results.extend(fallback_results)
         return HttpxBatchResult(
             results,
-            complete=not error,
-            error=error,
+            complete=True,
             timed_out=timed_out,
+            cli_error=error,
+            fallback_used=True,
+            fallback_target_count=len(unresolved),
         )
 
     @staticmethod
@@ -1073,6 +1131,7 @@ class AssetSeedProbe(object):
             "httpx_retry_count": self.httpx_retry_count,
             "httpx_recovered_batch_count": self.httpx_recovered_batch_count,
             "httpx_failed_target_count": self.httpx_failed_target_count,
+            "python_fallback_count": self.python_fallback_count,
             "preprobe_cdn_domain_count": self.preprobe_cdn_domain_count,
             "preprobe_owned_cdn_domain_count": self.preprobe_owned_cdn_domain_count,
             "preprobe_external_domain_count": self.preprobe_external_domain_count,
@@ -1125,4 +1184,13 @@ def httpx_probe_urls(
         len(set(raw_urls)), len(set(probe_urls)), len(set(alive_sites)),
         probe.preprobe_cdn_domain_count,
         probe.preprobe_skipped_provider_domain_count))
-    return list(set(alive_sites))
+    return HttpxBatchResult(
+        sorted(set(alive_sites)),
+        complete=not probe.partial_errors,
+        error="; ".join(probe.partial_errors),
+        failed_target_count=probe.httpx_failed_target_count,
+        raw_target_count=len(set(raw_urls)),
+        probed_target_count=len(set(probe_urls)),
+        fallback_used=bool(probe.python_fallback_count),
+        fallback_target_count=probe.python_fallback_count,
+    )

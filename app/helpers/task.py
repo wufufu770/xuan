@@ -33,6 +33,7 @@ BOOLEAN_OPTION_FIELDS = [
     "bing_deep",
     "js_deep",
     "framework_probe",
+    "shadow_asset",
     "ai_judge",
 ]
 
@@ -45,23 +46,17 @@ def _strict_bool(value):
     return False
 
 
-def is_nuclei_scan_enabled(options):
-    options = options or {}
-    return (
-        _strict_bool(options.get("nuclei_scan", False)) and
-        _strict_bool(options.get("nuclei_scan_confirm", False))
-    )
-
-
 def normalize_task_options(options):
     options = dict(options or {})
     for key in BOOLEAN_OPTION_FIELDS:
         options[key] = _strict_bool(options.get(key, False))
 
-    if options["nuclei_scan"] and not options["nuclei_scan_confirm"]:
-        logger.warning("drop nuclei_scan because missing explicit confirmation")
-        options["nuclei_scan"] = False
-        options["nuclei_scan_guard_reason"] = "missing_explicit_confirm"
+    # 漏洞扫描能力已下线。旧任务/策略可继续读取，但恢复执行时不再启用这些选项。
+    options["nuclei_scan"] = False
+    options["nuclei_scan_confirm"] = False
+    options["service_brute"] = False
+    options["poc_config"] = []
+    options["brute_config"] = []
 
     if not Config.ENABLE_NMAP_SERVICE_DETECTION:
         options["service_detection"] = False
@@ -114,12 +109,11 @@ def get_ip_domain_list(target):
 def build_task_data(task_name, task_target, task_type, task_tag, options):
 
     # 检查是不是IP ,域名任务等
-    avail_task_type = [TaskType.IP, TaskType.DOMAIN, TaskType.RISK_CRUISING]
+    avail_task_type = [TaskType.IP, TaskType.DOMAIN]
     if task_type not in avail_task_type:
-        raise Exception("{} 无效的 task_type".format(task_type))
+        raise Exception("漏洞扫描任务已下线，仅支持资产测绘任务")
 
-    # 检查是不是风险巡航任务等
-    avail_task_tag = [TaskTag.RISK_CRUISING, TaskTag.MONITOR, TaskTag.TASK]
+    avail_task_tag = [TaskTag.MONITOR, TaskTag.TASK]
     if task_tag not in avail_task_tag:
         raise Exception("{} 无效的 task_tag".format(task_type))
 
@@ -160,21 +154,6 @@ def build_task_data(task_name, task_target, task_type, task_tag, options):
             "workflow_phase": "light_queued",
         })
 
-    # 单独对风险巡航任务处理
-    if task_tag == TaskType.RISK_CRUISING:
-        poc_config = options.get("poc_config", [])
-
-        if options.get("result_set_id"):
-            result_set_id = options.pop("result_set_id")
-            result_set_len = options.pop("result_set_len")
-            target_field = "目标：{}， PoC：{}".format(result_set_len, len(poc_config))
-            task_data["result_set_id"] = result_set_id
-        else:
-            target_field = "目标：{}， PoC：{}".format(len(task_target), len(poc_config))
-            task_data["cruising_target"] = task_target
-
-        task_data["target"] = target_field
-
     return task_data
 
 
@@ -190,7 +169,6 @@ def submit_task(task_data):
     type_map_action = {
         TaskType.DOMAIN: CeleryAction.DOMAIN_TASK,
         TaskType.IP: CeleryAction.IP_TASK,
-        TaskType.RISK_CRUISING: CeleryAction.RUN_RISK_CRUISING,
         TaskType.ASSET_SITE_UPDATE: CeleryAction.ASSET_SITE_UPDATE,
         TaskType.FOFA: CeleryAction.FOFA_TASK,
         TaskType.ASSET_SITE_ADD: CeleryAction.ADD_ASSET_SITE_TASK,
@@ -250,20 +228,6 @@ def submit_task_task(target, name, options):
     return task_data_list
 
 
-# 风险巡航任务下发
-def submit_risk_cruising(target, name, options):
-    target_lists = target2list(target)
-    task_data_list = []
-    task_data = build_task_data(task_name=name, task_target=target_lists,
-                                task_type=TaskType.RISK_CRUISING, task_tag=TaskTag.RISK_CRUISING,
-                                options=options)
-
-    task_data = submit_task(task_data)
-    task_data_list.append(task_data)
-
-    return task_data_list
-
-
 def submit_add_asset_site_task(task_name: str, target: list, options: dict) -> dict:
     task_data = {
         'name': task_name,
@@ -271,7 +235,7 @@ def submit_add_asset_site_task(task_name: str, target: list, options: dict) -> d
         'start_time': '-',
         'status': TaskStatus.WAITING,
         'type': TaskType.ASSET_SITE_ADD,
-        "task_tag": TaskTag.RISK_CRUISING,
+        "task_tag": TaskTag.TASK,
         'options': options,
         "end_time": "-",
         "service": [],

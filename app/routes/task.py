@@ -9,45 +9,14 @@ from app.utils import get_logger, auth
 from . import base_query_fields, ARLResource, get_arl_parser, conn
 from app import utils
 from app.modules import TaskStatus, ErrorMsg, TaskSyncStatus, CeleryAction, TaskTag, TaskType
-from app.helpers import get_options_by_policy_id, submit_task_task,\
-    submit_risk_cruising, get_scope_by_scope_id, check_target_in_scope
+from app.helpers import get_options_by_policy_id, submit_task_task, get_scope_by_scope_id, check_target_in_scope
 from app.helpers.task import get_task_data, restart_task
 from app.services.taskStage import TASK_STAGE_DISPLAY_NAMES, stage_order
-from app.utils.host_collision import HOST_COLLISION_EXCLUDE
 
 ns = Namespace('task', description="资产发现任务信息")
 
 logger = get_logger()
 
-
-def _apply_task_risk_counts(items):
-    task_ids = [
-        str(item.get("_id") or "")
-        for item in items or []
-        if item.get("_id")
-    ]
-    if not task_ids:
-        return items
-
-    query = {
-        "task_id": {"$in": task_ids},
-        **HOST_COLLISION_EXCLUDE,
-    }
-    pipeline = [
-        {"$match": query},
-        {"$group": {"_id": "$task_id", "count": {"$sum": 1}}},
-    ]
-    counts = {
-        str(item.get("_id") or ""): int(item.get("count", 0) or 0)
-        for item in utils.conn_db("vuln").aggregate(pipeline)
-    }
-    for item in items:
-        statistic = item.get("statistic")
-        if not isinstance(statistic, dict):
-            statistic = {}
-            item["statistic"] = statistic
-        statistic["vuln_cnt"] = counts.get(str(item.get("_id") or ""), 0)
-    return items
 
 TASK_DATA_COLLECTIONS = (
     "cert", "cert_candidate", "domain", "fileleak", "ip", "service",
@@ -73,7 +42,6 @@ base_search_task_fields = {
     'options.port_scan_type': fields.String(description="端口扫描类型"),
     'options.port_scan': fields.Boolean(description="是否的端口扫描"),
     'options.service_detection': fields.Boolean(description="是否开启服务识别"),
-    'options.service_brute': fields.Boolean(description="是否开启服务弱口令爆破"),
     'options.os_detection': fields.Boolean(description="是否开启操作系统识别"),
     'options.site_identify': fields.Boolean(description="是否开启站点识别"),
     'options.file_leak': fields.Boolean(description="是否开启文件泄露扫描"),
@@ -83,7 +51,6 @@ base_search_task_fields = {
     'options.arl_search': fields.Boolean(description="是否开启 ARL 历史查询"),
     'options.dns_query_plugin': fields.Boolean(description="是否开启域名插件查询"),
     'options.skip_scan_cdn_ip': fields.Boolean(description="是否跳过CDN IP端口扫描"),
-    'options.nuclei_scan': fields.Boolean(description="是否开启nuclei 扫描"),
     'options.findvhost': fields.Boolean(description="是否开启Host碰撞检测"),
     'options.web_info_hunter': fields.Boolean(description="是否开启 webInfoHunter"),
     'statistic.site_cnt': fields.Integer(description="站点数量等于"),
@@ -113,7 +80,6 @@ add_task_fields = ns.model('AddTask', {
     ),
     "port_scan": fields.Boolean(example=True),
     "service_detection": fields.Boolean(example=False),
-    "service_brute": fields.Boolean(example=False),
     "os_detection": fields.Boolean(example=False),
     "site_identify": fields.Boolean(example=False),
     "site_capture": fields.Boolean(example=False),
@@ -125,10 +91,9 @@ add_task_fields = ns.model('AddTask', {
     "ssl_cert": fields.Boolean(example=False),
     "dns_query_plugin": fields.Boolean(example=False, default=False),
     "skip_scan_cdn_ip": fields.Boolean(example=False, default=False),
-    "nuclei_scan": fields.Boolean(description="nuclei 扫描", example=False, default=False),
-    "nuclei_scan_confirm": fields.Boolean(description="确认启用 nuclei 扫描", example=False, default=False),
     "findvhost": fields.Boolean(example=False, default=False),
     "web_info_hunter": fields.Boolean(example=False, default=False, description="WEB JS 中的信息收集"),
+    "npoc_service_detection": fields.Boolean(example=False, default=False, description="NPoC 协议与服务识别"),
     "wayback_backtrack": fields.Boolean(example=False, default=False, description="wayback 历史回溯"),
     "bface_discover": fields.Boolean(example=False, default=False, description="B 面管理面发现"),
     "bing_deep": fields.Boolean(example=False, default=False, description="Bing 深度搜索"),
@@ -137,7 +102,6 @@ add_task_fields = ns.model('AddTask', {
     "ai_judge": fields.Boolean(example=False, default=False, description="AI 资产研判"),
     "port_custom": fields.String(description="自定义扫描端口", example="80,443"),
     "shadow_asset": fields.Boolean(example=False, default=False, description="影子资产识别"),
-    "supply_chain_reverse": fields.Boolean(example=False, default=False, description="供应链横向反查"),
 })
 
 
@@ -334,8 +298,6 @@ class ARLTask(ARLResource):
             collection='task',
             base_query=base_query,
         )
-        _apply_task_risk_counts(data.get("items", []))
-
         return data
 
     @auth
@@ -967,6 +929,11 @@ class TaskByPolicy(ARLResource):
         if task_tag not in task_tag_enum:
             return utils.build_ret("task_tag 只能取 {}".format(",".join(task_tag_enum)), {})
 
+        if task_tag == TaskTag.RISK_CRUISING:
+            return utils.build_ret(ErrorMsg.Error, {
+                "error": "漏洞扫描任务已下线，请使用资产测绘任务",
+            })
+
         options = get_options_by_policy_id(policy_id, task_tag)
 
         if not options:
@@ -987,30 +954,6 @@ class TaskByPolicy(ARLResource):
                 task_data_list = submit_task_task(target=target, name=name, options=options)
                 if not task_data_list:
                     return utils.build_ret(ErrorMsg.TaskTargetIsEmpty, {"target": target})
-
-            if task_tag == TaskTag.RISK_CRUISING:
-                if result_set_id:
-                    query = {"_id": ObjectId(result_set_id)}
-                    item = utils.conn_db('result_set').find_one(query, {"total": 1})
-                    if not item:
-                        return utils.build_ret(ErrorMsg.ResultSetIDNotFound, {"result_set_id": result_set_id})
-
-                    target_len = item["total"]
-
-                    if target_len == 0:
-                        return utils.build_ret(ErrorMsg.ResultSetIsEmpty, {"result_set_id": result_set_id})
-
-                    options["result_set_id"] = result_set_id
-                    options["result_set_len"] = target_len
-
-                    task_data_list = submit_risk_cruising(target=target, name=name, options=options)
-                    if not task_data_list:
-                        return utils.build_ret(ErrorMsg.Error, {"result_set_id": result_set_id})
-
-                else:
-                    task_data_list = submit_risk_cruising(target=target, name=name, options=options)
-                    if not task_data_list:
-                        return utils.build_ret(ErrorMsg.TaskTargetIsEmpty, {"target": target})
         except Exception as e:
             logger.exception(e)
             return utils.build_ret(ErrorMsg.Error, {"error": str(e)})

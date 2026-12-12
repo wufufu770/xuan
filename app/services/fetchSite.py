@@ -16,6 +16,13 @@ from .autoTag import auto_tag
 from app.utils import http_req, normal_url
 from .observerWard import observer_ward_fingerprint_batch
 from .resourceBudget import acquire as acquire_resource_budget
+from .pythonHttpProbe import (
+    mark_httpx_cli_failed,
+    mark_httpx_cli_healthy,
+    python_probe_targets,
+    should_use_python_httpx,
+    uncovered_targets,
+)
 from .baseUpdateTask import BaseUpdateTask
 from .assetPolicy import http_access_profile
 from app.utils.site_scope import formal_pipeline_query, formal_site_query
@@ -142,6 +149,16 @@ class FetchSite(BaseThread):
         if not sites:
             return []
 
+        if should_use_python_httpx(getattr(Config, "HTTPX_BIN", "/usr/local/bin/httpx")):
+            results = python_probe_targets(
+                sites,
+                threads=self.httpx_threads(),
+                timeout=self.httpx_timeout(),
+            )
+            self.meta["python_fallback_count"] = int(
+                self.meta.get("python_fallback_count", 0) or 0) + len(sites)
+            return results
+
         input_text = "\n".join(sites) + "\n"
         estimated_timeout = max(
             60,
@@ -154,38 +171,36 @@ class FetchSite(BaseThread):
         command = self.build_httpx_command()
         logger.info("fetch_site httpx batch sites:{} timeout:{}".format(len(sites), timeout))
 
-        proc = subprocess.Popen(
-            command,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            start_new_session=True,
-            text=True,
-        )
-        timed_out = False
+        error = ""
+        stdout = ""
+        stderr = ""
         try:
-            stdout, stderr = proc.communicate(input=input_text, timeout=timeout)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            os.killpg(proc.pid, signal.SIGTERM)
+            proc = subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                start_new_session=True,
+                text=True,
+            )
             try:
-                stdout, stderr = proc.communicate(timeout=5)
+                stdout, stderr = proc.communicate(input=input_text, timeout=timeout)
             except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGKILL)
-                stdout, stderr = proc.communicate()
-            logger.warning("fetch_site httpx timeout after {}s sites:{}".format(timeout, len(sites)))
-            self.meta["_stage_status"] = "partial"
-            self.meta["partial_reason"] = "fetch_site_httpx_timeout"
-            self.meta["error_count"] = int(self.meta.get("error_count", 0) or 0) + 1
-            self.meta["warning"] = "fetch_site httpx timeout after {}s".format(timeout)
-
-        if proc.returncode not in (0, None) and not timed_out:
-            logger.warning("fetch_site httpx exit {} stderr:{}".format(
-                proc.returncode, (stderr or "").strip()[-500:]))
-            self.meta["_stage_status"] = "partial"
-            self.meta["partial_reason"] = "fetch_site_httpx_failure"
-            self.meta["error_count"] = int(self.meta.get("error_count", 0) or 0) + 1
-            self.meta["warning"] = "fetch_site httpx exit {}".format(proc.returncode)
+                os.killpg(proc.pid, signal.SIGTERM)
+                try:
+                    stdout, stderr = proc.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    stdout, stderr = proc.communicate()
+                error = "fetch_site httpx timeout after {}s".format(timeout)
+                logger.warning(error)
+            if proc.returncode not in (0, None) and not error:
+                error = "fetch_site httpx exit {} stderr:{}".format(
+                    proc.returncode, (stderr or "").strip()[-500:])
+                logger.warning(error)
+        except Exception as exc:
+            error = "fetch_site httpx launch failed: {}".format(exc)
+            logger.warning(error)
 
         results = []
         for line in (stdout or "").splitlines():
@@ -196,6 +211,30 @@ class FetchSite(BaseThread):
                 results.append(json.loads(line))
             except ValueError:
                 logger.debug("fetch_site httpx bad json: {}".format(line[:200]))
+
+        if not error:
+            mark_httpx_cli_healthy(Config.HTTPX_BIN)
+            return results
+
+        mark_httpx_cli_failed(Config.HTTPX_BIN, error)
+        unresolved = uncovered_targets(sites, results)
+        try:
+            if unresolved:
+                fallback_results = python_probe_targets(
+                    unresolved,
+                    threads=self.httpx_threads(),
+                    timeout=self.httpx_timeout(),
+                )
+                results.extend(fallback_results)
+                self.meta["python_fallback_count"] = int(
+                    self.meta.get("python_fallback_count", 0) or 0) + len(unresolved)
+                self.meta["httpx_cli_error"] = error
+        except Exception as exc:
+            error = "{}; python fallback failed: {}".format(error, exc)
+            self.meta["_stage_status"] = "partial"
+            self.meta["partial_reason"] = "fetch_site_python_fallback_failure"
+            self.meta["error_count"] = int(self.meta.get("error_count", 0) or 0) + 1
+            self.meta["warning"] = error
         return results
 
     def header_text(self, header):

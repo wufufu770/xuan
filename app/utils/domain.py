@@ -3,6 +3,8 @@ from urllib.parse import urlparse
 from app.config import Config
 
 blackdomain_list = None
+blackdomain_local_mtime = None
+blackdomain_local_list = None
 blackhexie_list = None
 blackdomain_keyword_list = None
 
@@ -69,6 +71,23 @@ def check_domain_black(domain):
         item = item.strip().lower()
         if item and domain.endswith(item):
             return True
+
+    # local blacklist (hot reload)
+    global blackdomain_local_list
+    global blackdomain_local_mtime
+    try:
+        import os
+        _lp = os.path.join(os.path.dirname(Config.black_domain_path), 'blackdomain_local.txt')
+        _mt = os.path.getmtime(_lp) if os.path.exists(_lp) else 0
+        if blackdomain_local_list is None or _mt != blackdomain_local_mtime:
+            blackdomain_local_mtime = _mt
+            blackdomain_local_list = []
+            if _mt:
+                with open(_lp) as _f: blackdomain_local_list = _f.readlines()
+        for _i in blackdomain_local_list:
+            _i = _i.strip().lower()
+            if _i and not _i.startswith('#') and domain.endswith(_i): return True
+    except Exception: pass
 
     if blackhexie_list is None:
         with open(Config.black_hexie_path) as f:

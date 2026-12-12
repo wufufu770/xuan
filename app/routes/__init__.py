@@ -79,8 +79,12 @@ EQUAL_FIELDS = [
 ]
 
 
-def scope_to_task_ids(scope_id, limit=500):
-    """资产分组 ID -> 匹配分组范围域名的任务 ID 列表（资产数据仅以 task_id 关联）"""
+def scope_to_task_ids(scope_id, limit=0):
+    """资产分组 ID -> 任务 ID 列表。
+
+    优先取显式关联该分组的任务（options.related_scope_id / related_scope_id），
+    再按分组范围域名匹配任务目标作为兜底；limit=0 表示不截断。
+    """
     scope_id = str(scope_id or "").strip()
     if not scope_id:
         return []
@@ -90,14 +94,21 @@ def scope_to_task_ids(scope_id, limit=500):
         return []
     if not scope:
         return []
+
+    clauses = [
+        {"options.related_scope_id": scope_id},
+        {"related_scope_id": scope_id},
+    ]
     domains = [d.strip() for d in (scope.get("scope_array") or []) if d and d.strip()]
     if not domains:
         domains = [d.strip() for d in str(scope.get("scope") or "").split(",") if d.strip()]
-    if not domains:
-        return []
-    pattern = "(?i)(^|\\.)(" + "|".join(re.escape(d) for d in domains) + ")($|\\.)"
-    tasks = conn("task").find({"target": {"$regex": pattern}}, {"_id": 1})
-    return [str(t["_id"]) for t in tasks][:limit]
+    if domains:
+        pattern = "(?i)(^|\\.|\\s)(" + "|".join(re.escape(d) for d in domains) + ")($|\\.|\\s)"
+        clauses.append({"target": {"$regex": pattern}})
+
+    tasks = conn("task").find({"$or": clauses}, {"_id": 1}).sort("_id", 1)
+    task_ids = [str(t["_id"]) for t in tasks]
+    return task_ids[:limit] if limit and limit > 0 else task_ids
 
 
 class ARLResource(Resource):
@@ -122,7 +133,13 @@ class ARLResource(Resource):
         query_args = {}
         scope_id = str((args or {}).get("scope_id") or "").strip()
         if scope_id:
-            query_args["task_id"] = {"$in": scope_to_task_ids(scope_id)}
+            # 任务级数据按任务归属反推；监控/供应链等直接写资产组的
+            # 数据没有 task_id，靠文档自身的 scope_id 命中
+            query_args["$and"] = query_args.get("$and", [])
+            query_args["$and"].append({"$or": [
+                {"scope_id": scope_id},
+                {"task_id": {"$in": scope_to_task_ids(scope_id)}},
+            ]})
         ai_state = str((args or {}).get("ai_state") or "").strip().lower()
         if ai_state == "judged":
             query_args["ai_state"] = "judged"
@@ -199,17 +216,26 @@ class ARLResource(Resource):
                 }
                 query_args[real_key] = raw_value
             elif isinstance(args[key], str):
-                if key == "source":
-                    source_query = {
+                if key in ("source", "collector"):
+                    plural = {"source": "sources", "collector": "collectors"}[key]
+                    value_query = {
                         "$regex": re.escape(args[key]),
                         '$options': "i"
                     }
                     query_args["$or"] = [
-                        {"source": source_query},
-                        {"sources": source_query},
+                        {key: value_query},
+                        {plural: value_query},
                     ]
                 elif key in EQUAL_FIELDS:
-                    query_args[key] = args[key]
+                    if key == "task_id" and scope_id:
+                        # 资产组集合的跨任务资产用 task_ids 数组记录归属，
+                        # 过滤时两个键都要命中
+                        query_args["$and"].append({"$or": [
+                            {"task_id": args[key]},
+                            {"task_ids": args[key]},
+                        ]})
+                    else:
+                        query_args[key] = args[key]
                 else:
                     query_args[key] = {
                         "$regex": re.escape(args[key]),
@@ -508,12 +534,10 @@ from .assetDomain import ns as asset_domain_ns
 from .assetIP import ns as asset_ip_ns
 from .assetSite import ns as asset_site_ns
 from .scheduler import ns as scheduler_ns
-from .poc import ns as poc_ns
 from .engines import ns as engines_ns
 from .ai_judge import ns as ai_judge_ns
 from .integration import ns as integration_ns
 from .supply_chain import ns as supply_chain_ns
-from .vuln import ns as vuln_ns
 from .batchExport import ns as batch_export_ns
 from .policy import ns as policy_ns
 from .npoc_service import ns as npoc_service_ns
@@ -527,7 +551,6 @@ from .github_result import ns as github_result_ns
 from .github_monitor_result import ns as github_monitor_result_ns
 from .github_scheduler import ns as github_scheduler_ns
 from .task_schedule import ns as task_schedule_ns
-from .nuclei_result import ns as nuclei_result_ns
 from .wih import ns as wih_ns
 from .assetWih import ns as asset_wih_ns
 from .project import ns as project_ns

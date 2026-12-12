@@ -45,6 +45,8 @@ domain_config_fields = ns.model('domainConfig', {
     "wayback_backtrack": fields.Boolean(description="wayback 历史回溯", default=False),
     "bface_discover": fields.Boolean(description="B 面管理面发现", default=False),
     "bing_deep": fields.Boolean(description="Bing 深度搜索", default=False),
+    "findvhost": fields.Boolean(description="Host 碰撞", default=False),
+    "shadow_asset": fields.Boolean(description="影子资产识别", default=False),
 })
 
 '''IP 相关配置选项'''
@@ -69,7 +71,6 @@ site_config_fields = ns.model('siteConfig', {
     "site_capture": fields.Boolean(description="站点截图", default=False),
     "search_engines": fields.Boolean(description="搜索引擎调用", default=False),
     "site_spider": fields.Boolean(description="站点爬虫", default=False),
-    "nuclei_scan": fields.Boolean(description="nuclei 扫描", default=False),
     "web_info_hunter": fields.Boolean(example=False, default=False, description="web JS 中的信息收集"),
     "js_deep": fields.Boolean(description="JS 深度分析", default=False),
     "framework_probe": fields.Boolean(description="框架驱动目录探测", default=False),
@@ -90,14 +91,6 @@ add_policy_fields = ns.model('addPolicy', {
         "site_config": fields.Nested(site_config_fields),
         "file_leak": fields.Boolean(description="文件泄漏", default=False),
         "npoc_service_detection": fields.Boolean(description="服务识别（纯python实现）", default=False),
-        "poc_config": fields.List(fields.Nested(ns.model('pocConfig', {
-            "plugin_name": fields.String(description="poc 插件名称ID", default=False),
-            "enable": fields.Boolean(description="是否启用", default=True)
-        }))),
-        "brute_config": fields.List(fields.Nested(ns.model('bruteConfig', {
-            "plugin_name": fields.String(description="poc 插件名称ID", default=False),
-            "enable": fields.Boolean(description="是否启用", default=True)
-        }))),
         "scope_config": fields.Nested(scope_config_fields)
     }, required=True)
                             )
@@ -141,20 +134,9 @@ class AddARLPolicy(ARLResource):
         site_config = policy.pop("site_config", {})
         site_config = self._update_arg(site_config, site_config_fields)
 
-        poc_config = policy.pop("poc_config", [])
-        if poc_config is None:
-            poc_config = []
-
-        poc_config = _update_plugin_config(poc_config)
-        if isinstance(poc_config, str):
-            return utils.build_ret(poc_config, {})
-
-        brute_config = policy.pop("brute_config", [])
-        if brute_config is None:
-            brute_config = []
-        brute_config = _update_plugin_config(brute_config)
-        if isinstance(brute_config, str):
-            return utils.build_ret(brute_config, {})
+        # 漏洞插件配置不再注册或保存；旧客户端传值仅做兼容忽略。
+        policy.pop("poc_config", [])
+        policy.pop("brute_config", [])
 
         file_leak = fields.boolean(policy.pop("file_leak", False))
         npoc_service_detection = fields.boolean(policy.pop("npoc_service_detection", False))
@@ -170,8 +152,6 @@ class AddARLPolicy(ARLResource):
                 "domain_config": domain_config,
                 "ip_config": ip_config,
                 "site_config": site_config,
-                "poc_config": poc_config,
-                "brute_config": brute_config,
                 "file_leak": file_leak,
                 "npoc_service_detection": npoc_service_detection,
                 "scope_config": scope_config
@@ -197,14 +177,6 @@ class AddARLPolicy(ARLResource):
             default_dict[x] = default_module[x].format(default_dict[x])
 
         return default_dict
-
-
-def plugin_name_in_arl(name):
-    query = {
-        "plugin_name": name
-    }
-    item = utils.conn_db('poc').find_one(query)
-    return item
 
 
 def get_dict_default_from_module(module):
@@ -276,49 +248,14 @@ class EditPolicy(ARLResource):
 
         item = change_policy_dict(item, policy_data, allow_keys)
 
-        poc_config = item["policy"].pop("poc_config", [])
-        poc_config = _update_plugin_config(poc_config)
-        if isinstance(poc_config, str):
-            return utils.build_ret(poc_config, {})
-        item["policy"]["poc_config"] = poc_config
-
-        brute_config = item["policy"].pop("brute_config", [])
-        brute_config = _update_plugin_config(brute_config)
-        if isinstance(brute_config, str):
-            return utils.build_ret(brute_config, {})
-        item["policy"]["brute_config"] = brute_config
+        item["policy"].pop("poc_config", [])
+        item["policy"].pop("brute_config", [])
 
         item["update_date"] = utils.curr_date()
         item.pop('_id', None)
         utils.conn_db('policy').update_one(query, {"$set": item})
 
         return utils.build_ret(ErrorMsg.Success, {"data": item})
-
-
-def _update_plugin_config(config):
-    plugin_name_set = set()
-    ret = []
-    for item in config:
-        plugin_name = str(item.get("plugin_name", ""))
-        enable = item.get("enable", False)
-        if plugin_name is None or enable is None:
-            continue
-        if plugin_name in plugin_name_set:
-            continue
-
-        plugin_info = plugin_name_in_arl(plugin_name)
-        if not plugin_info:
-            return "没有找到 {} 插件".format(plugin_name)
-
-        config_item = {
-            "plugin_name": plugin_name,
-            "vul_name": plugin_info["vul_name"],
-            "enable": bool(enable)
-        }
-        plugin_name_set.add(plugin_name)
-        ret.append(config_item)
-
-    return ret
 
 
 # change_policy_dict, 用于修改策略，支持新的字段被修改

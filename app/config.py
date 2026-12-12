@@ -223,7 +223,7 @@ class Config(object):
     # *** Bing 深度搜索配置 ***
     BING_ENABLE = False
     # browser = Playwright 有头模式；http = bingDeep._run_http 纯 HTTP 模式
-    BING_MODE = "browser"
+    BING_MODE = "http"
     BING_PROFILE_DIR = "/opt/ARL/data/bing_profiles"
     BING_PROXY_POOL = []
     BING_MAX_PAGES = 10
@@ -606,6 +606,8 @@ try:
         bing_conf = y["BING"]
         if "ENABLE" in bing_conf:
             Config.BING_ENABLE = _yaml_bool(bing_conf.get("ENABLE"))
+        if bing_conf.get("MODE") is not None:
+            Config.BING_MODE = str(bing_conf.get("MODE") or "http").strip().lower()
         if bing_conf.get("PROFILE_DIR"):
             Config.BING_PROFILE_DIR = str(bing_conf["PROFILE_DIR"])
         if bing_conf.get("MODE"):

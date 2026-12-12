@@ -22,7 +22,6 @@ LOCKED_TASK_ACTIONS = {
     CeleryAction.DOMAIN_COLLISION_TASK,
     CeleryAction.IP_TASK,
     CeleryAction.FOFA_TASK,
-    CeleryAction.RUN_RISK_CRUISING,
     CeleryAction.ASSET_SITE_UPDATE,
     CeleryAction.ADD_ASSET_SITE_TASK,
     CeleryAction.ASSET_WIH_UPDATE,
@@ -464,7 +463,6 @@ def run_task(options):
         CeleryAction.DOMAIN_POST_TASK: domain_post_task,
         CeleryAction.DOMAIN_COLLISION_TASK: domain_collision_task,
         CeleryAction.IP_TASK: ip_task,
-        CeleryAction.RUN_RISK_CRUISING: run_risk_cruising_task,
         CeleryAction.FOFA_TASK: fofa_task,
         CeleryAction.GITHUB_TASK_TASK: github_task_task,
         CeleryAction.GITHUB_TASK_MONITOR: github_task_monitor,
@@ -678,7 +676,7 @@ def domain_heavy_full_task(options):
             )
         return
 
-    next_status = "file_leak" if task_options.get("file_leak") else "nuclei_scan"
+    next_status = "file_leak" if task_options.get("file_leak") else "findvhost"
     utils.conn_db("task").update_one(
         {"_id": ObjectId(task_id), "workflow_phase": "heavy_full_running"},
         {"$set": {"post_attempt": 1}},
@@ -803,11 +801,6 @@ def ip_task(options):
     task_options = options["options"]
     task_id = options["task_id"]
     wrap_tasks.ip_task(target, task_id, task_options)
-
-
-def run_risk_cruising_task(options):
-    task_id = options["task_id"]
-    wrap_tasks.run_risk_cruising_task(task_id)
 
 
 def fofa_task(options):

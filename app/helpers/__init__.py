@@ -4,7 +4,6 @@ from .task import (
     build_task_data,
     get_ip_domain_list,
     submit_task_task,
-    submit_risk_cruising,
     target2list,
     submit_add_asset_site_task
 )

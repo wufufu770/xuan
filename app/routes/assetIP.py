@@ -1,3 +1,4 @@
+import re
 from bson import ObjectId
 from flask_restx import Resource, Api, reqparse, fields, Namespace
 from app.utils import get_logger, auth
@@ -12,6 +13,7 @@ logger = get_logger()
 base_search_fields = {
     'ip': fields.String(required=False, description="IP"),
     'domain': fields.String(description="域名"),
+    'keyword': fields.String(description="全局关键词(IP/域名/端口/服务/CDN)"),
     'port_info.port_id': fields.Integer(description="端口号"),
     'port_info.service_name': fields.String(description="系统服务名称"),
     'port_info.version': fields.String(description="系统服务版本"),
@@ -28,8 +30,25 @@ base_search_fields = {
 base_search_fields.update(base_query_fields)
 
 
+class AssetIPResource(ARLResource):
+    def build_db_query(self, args):
+        args = dict(args or {})
+        keyword = str(args.pop("keyword", "") or "").strip()
+        query = super().build_db_query(args)
+        if keyword:
+            regex = {"$regex": re.escape(keyword), "$options": "i"}
+            query.setdefault("$and", []).append({"$or": [
+                {field: regex}
+                for field in (
+                    "ip", "domain", "port_info.port_id",
+                    "port_info.service_name", "cdn_name",
+                )
+            ]})
+        return query
+
+
 @ns.route('/')
-class ARLAssetIP(ARLResource):
+class ARLAssetIP(AssetIPResource):
     parser = get_arl_parser(base_search_fields, location='args')
 
     @auth
@@ -45,7 +64,7 @@ class ARLAssetIP(ARLResource):
 
 
 @ns.route('/export/')
-class ARLAssetIPExport(ARLResource):
+class ARLAssetIPExport(AssetIPResource):
     parser = get_arl_parser(base_search_fields, location='args')
 
     @auth
@@ -61,7 +80,7 @@ class ARLAssetIPExport(ARLResource):
 
 
 @ns.route('/export_ip/')
-class ARLIPExportIp(ARLResource):
+class ARLIPExportIp(AssetIPResource):
     parser = get_arl_parser(base_search_fields, location='args')
 
     @auth
@@ -77,7 +96,7 @@ class ARLIPExportIp(ARLResource):
 
 
 @ns.route('/export_domain/')
-class ARLIPExportIp(ARLResource):
+class ARLIPExportIp(AssetIPResource):
     parser = get_arl_parser(base_search_fields, location='args')
 
     @auth

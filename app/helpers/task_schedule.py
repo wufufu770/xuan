@@ -20,9 +20,8 @@ def task_scheduler():
                 continue
 
             task_tag = item["task_tag"]
-            should_scheduler_tag = [TaskTag.TASK, TaskTag.RISK_CRUISING]
-            if task_tag not in should_scheduler_tag:
-                logger.warning("非资产发现任务或风险巡航任务, {} {}", item["task_tag"], str(item["_id"]))
+            if task_tag != TaskTag.TASK:
+                logger.warning("跳过非资产测绘计划任务, {} {}".format(item["task_tag"], str(item["_id"])))
                 continue
 
             if item["schedule_type"] == "recurrent_scan":
@@ -53,7 +52,6 @@ def task_scheduler():
 
 # 提交计划任务
 def submit_task_schedule(item):
-    from .task import submit_risk_cruising
     from .task import submit_task_task
     target = item["target"]
     task_tag = item["task_tag"]
@@ -73,10 +71,8 @@ def submit_task_schedule(item):
 
     if task_tag == TaskTag.TASK:
         submit_task_task(target=target, name=name, options=options)
-    if task_tag == TaskTag.RISK_CRUISING:
-        task_data_list = submit_risk_cruising(target=target, name=name, options=options)
-        if not task_data_list:
-            raise Exception("not found task_data {}".format(target))
+    else:
+        raise Exception("漏洞扫描计划任务已下线")
 
 
 # 根据cron 生成下一次运行时间

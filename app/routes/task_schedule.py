@@ -30,7 +30,7 @@ add_task_schedule_fields = ns.model('addTaskScheduleSite',  {
     'policy_id': fields.String(required=True, description="策略 ID"),
     'cron': fields.String(required=False, description="Cron"),
     'start_date': fields.String(required=False, description="开始时间"),
-    'task_tag': fields.String(required=True, description="任务类别 （task|risk_cruising）")
+    'task_tag': fields.String(required=True, description="任务类别（仅支持 task）")
 })
 
 
@@ -69,9 +69,10 @@ class ARLTaskScheduleResult(ARLResource):
         if schedule_type not in avail_schedule_type:
             return utils.build_ret(ErrorMsg.TaskScheduleTypeInvalid, {"schedule_type": schedule_type})
 
-        avail_task_tag = [TaskTag.TASK, TaskTag.RISK_CRUISING]
-        if task_tag not in avail_task_tag:
-            return utils.build_ret(ErrorMsg.TaskTagInvalid, {"task_tag": task_tag})
+        if task_tag != TaskTag.TASK:
+            return utils.build_ret(ErrorMsg.Error, {
+                "error": "漏洞扫描计划任务已下线，仅支持资产测绘任务",
+            })
 
         try:
             # 资产发现任务
@@ -82,12 +83,6 @@ class ARLTaskScheduleResult(ARLResource):
 
                 target = "{} {}".format(" ".join(ip_list), " ".join(domain_list))
 
-            # 风险巡航任务, 目标可以是URL
-            if task_tag == TaskTag.RISK_CRUISING:
-                targets = task.target2list(target)
-                if not targets:
-                    return utils.build_ret(ErrorMsg.TaskTargetIsEmpty, {"target": target})
-                target = " ".join(targets)
 
         except Exception as e:
             return utils.build_ret(ErrorMsg.Error, {"error": str(e)})

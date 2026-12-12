@@ -18,6 +18,7 @@ base_search_fields = {
     'type': fields.String(description="解析类型"),
     'ips': fields.String(description="IP"),
     'source': fields.String(description="来源"),
+    'keyword': fields.String(description="全局关键词(域名/解析值/IP/来源)"),
     "task_id": fields.String(description="来源任务 ID"),
     "update_date__dgt": fields.String(description="更新时间大于"),
     "update_date__dlt": fields.String(description="更新时间小于"),
@@ -34,8 +35,22 @@ add_domain_fields = ns.model('addAssetDomain',  {
 })
 
 
+class AssetDomainResource(ARLResource):
+    def build_db_query(self, args):
+        args = dict(args or {})
+        keyword = str(args.pop("keyword", "") or "").strip()
+        query = super().build_db_query(args)
+        if keyword:
+            regex = {"$regex": re.escape(keyword), "$options": "i"}
+            query.setdefault("$and", []).append({"$or": [
+                {field: regex}
+                for field in ("domain", "record", "ips", "source")
+            ]})
+        return query
+
+
 @ns.route('/')
-class ARLAssetDomain(ARLResource):
+class ARLAssetDomain(AssetDomainResource):
     parser = get_arl_parser(base_search_fields, location='args')
 
     @auth
@@ -104,7 +119,6 @@ class ARLAssetDomain(ARLResource):
             'port_scan_type': 'test',
             'port_scan': True,
             'service_detection': False,
-            'service_brute': False,
             'os_detection': False,
             'site_identify': False,
             'site_capture': False,
@@ -156,7 +170,7 @@ class DeleteARLAssetDomain(ARLResource):
 
 
 @ns.route('/export/')
-class ARLAssetDomainExport(ARLResource):
+class ARLAssetDomainExport(AssetDomainResource):
     parser = get_arl_parser(base_search_fields, location='args')
 
     @auth

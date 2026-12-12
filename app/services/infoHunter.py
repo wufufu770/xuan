@@ -91,6 +91,8 @@ class InfoHunter(object):
             "--log-level", "zero",
             "--concurrency-per-site", "1",
             "--disable-ak-sk-output",
+            # 站点根路径常为 302 引导页，不跟随会导致该目标零产出
+            "--follow-redirect",
             "-t", self.wih_target_path,
         ]
 

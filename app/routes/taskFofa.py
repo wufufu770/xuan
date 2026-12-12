@@ -79,7 +79,6 @@ class AddFofaTask(ARLResource):
             "port_scan_type": "test",
             "port_scan": True,
             "service_detection": False,
-            "service_brute": False,
             "os_detection": False,
             "site_identify": False,
             "file_leak": False,

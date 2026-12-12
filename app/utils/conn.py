@@ -23,9 +23,9 @@ SET_PROXY = False
 
 
 # requests/models.py:824
-def patch_content(response, timeout=None):
-    """Content of the response, in bytes."""
-    start_at = time.time()
+def patch_content(response, timeout=None, max_body_bytes=None):
+    """Content of the response, optionally capped for bulk probe fallbacks."""
+    response._xuanlan_truncated = False
     if response._content is False:
         # Read the contents.
         if response._content_consumed:
@@ -34,12 +34,22 @@ def patch_content(response, timeout=None):
         if response.status_code == 0 or response.raw is None:
             response._content = None
         else:
-            body = b''
+            chunks = []
+            body_size = 0
+            start_at = time.time()
             for part in response.iter_content(CONTENT_CHUNK_SIZE):
-                body += part
+                if max_body_bytes is not None and body_size + len(part) > max_body_bytes:
+                    remaining = max(int(max_body_bytes) - body_size, 0)
+                    if remaining:
+                        chunks.append(part[:remaining])
+                        body_size += remaining
+                    response._xuanlan_truncated = True
+                    break
+                chunks.append(part)
+                body_size += len(part)
                 if timeout is not None and time.time() - start_at >= timeout:
                     raise ReadTimeout(f"patch_content read http response timeout: {timeout}")
-            response._content = body
+            response._content = b''.join(chunks)
     response._content_consumed = True
     # don't need to release the connection; that's been handled by urllib3
     # since we exhausted the data.
@@ -58,6 +68,7 @@ def http_req(url, method='get', **kwargs):
 
     kwargs["headers"] = headers
     kwargs["stream"] = True
+    max_body_bytes = kwargs.pop("max_body_bytes", None)
 
     if Config.PROXY_URL:
         proxies['https'] = Config.PROXY_URL
@@ -67,10 +78,10 @@ def http_req(url, method='get', **kwargs):
     conn = getattr(requests, method)(url, **kwargs)
 
     timeout = kwargs.get("timeout")
-    if len(timeout) > 1 and timeout[1]:
-        timeout = timeout[1]
+    if isinstance(timeout, (tuple, list)):
+        timeout = timeout[1] if len(timeout) > 1 and timeout[1] else timeout[0]
 
-    patch_content(conn, timeout)
+    patch_content(conn, timeout, max_body_bytes=max_body_bytes)
 
     return conn
 

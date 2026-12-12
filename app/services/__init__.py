@@ -24,7 +24,7 @@ from .fetchCert import fetch_cert, fetch_cert_sni
 from .fileLeak import file_leak
 from .pageFetch import page_fetch
 from .syncAsset import sync_asset
-from .npoc import run_risk_cruising, run_sniffer
+from .npoc import run_sniffer
 from .autoTag import auto_tag
 from .githubSearch import github_search
 from .infoHunter import run_wih

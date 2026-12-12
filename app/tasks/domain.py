@@ -19,13 +19,14 @@ from app.config import Config
 from app import services
 from app import modules
 from app.modules import ScanPortType, DomainDictType, CollectSource, TaskStatus
-from app.services import fetchCert, run_risk_cruising, run_sniffer, BaseUpdateTask
+from app.services import fetchCert, run_sniffer, BaseUpdateTask
 from app.services.commonTask import CommonTask, WebSiteFetch
 from app.helpers.domain import find_private_domain_by_task_id, find_public_ip_by_task_id, find_vhost_candidate_ip_by_task_id
 from app.services.findVhost import find_vhost
 from app.services.dns_query import run_query_plugin
 from app.services.searchEngines import search_engines
 from app.services import domain_site_update
+from app.services.assetSeedProbe import HttpxBatchResult
 from app.services.storage import (
     cert_matches_domain,
     extract_cert_domains,
@@ -47,7 +48,6 @@ from app.utils.site_scope import (
 )
 from app.services.taskStage import split_stage_summary
 from app.services.resourceBudget import acquire as acquire_resource_budget
-from app.helpers.task import is_nuclei_scan_enabled
 from app.utils.host_collision import (
     HOST_COLLISION_ALLOWED_DNS_STATUSES,
     HOST_COLLISION_BLOCKED_CANDIDATE_REASONS,
@@ -60,6 +60,14 @@ from app.utils.host_collision import (
 logger = utils.get_logger()
 
 POST_DNS_FEEDBACK_SOURCE = "post_dns_feedback"
+OPTIONAL_POST_STAGES = frozenset({
+    "wayback_backtrack",
+    "bing_deep",
+    "js_deep",
+    "framework_probe",
+    "shadow_tag",
+    "ai_judge",
+})
 DISCOVERY_DELTA_COLLECTION = "discovery_delta_state"
 POST_DNS_FEEDBACK_SOURCE_SCORES = {
     "active_ssl_san": 100,
@@ -620,7 +628,16 @@ class FindSite(object):
         elapse = time.time() - start_time
         logger.info("end httpx_probe_urls result {}, elapse {}".format(len(alive_site), elapse))
 
-        return alive_site
+        return HttpxBatchResult(
+            alive_site,
+            complete=getattr(alive_urls, "complete", True),
+            error=getattr(alive_urls, "error", ""),
+            failed_target_count=getattr(alive_urls, "failed_target_count", 0),
+            raw_target_count=getattr(alive_urls, "raw_target_count", len(url_temp_list)),
+            probed_target_count=getattr(alive_urls, "probed_target_count", len(url_temp_list)),
+            fallback_used=getattr(alive_urls, "fallback_used", False),
+            fallback_target_count=getattr(alive_urls, "fallback_target_count", 0),
+        )
 
 
 '''
@@ -752,7 +769,16 @@ def probe_domain_sites(
             if https_url not in alive_set:
                 alive_sites.append(url)
 
-    return list(set(alive_sites))
+    return HttpxBatchResult(
+        sorted(set(alive_sites)),
+        complete=getattr(alive_urls, "complete", True),
+        error=getattr(alive_urls, "error", ""),
+        failed_target_count=getattr(alive_urls, "failed_target_count", 0),
+        raw_target_count=getattr(alive_urls, "raw_target_count", len(targets)),
+        probed_target_count=getattr(alive_urls, "probed_target_count", len(targets)),
+        fallback_used=getattr(alive_urls, "fallback_used", False),
+        fallback_target_count=getattr(alive_urls, "fallback_target_count", 0),
+    )
 
 
 def alt_dns(domain_info_list, base_domain, wildcard_domain_ip=None):
@@ -776,7 +802,6 @@ domain_brute_type  test big bigbig
 port_scan_type
 port_scan
 service_detection
-service_brute
 os_detection
 link_fetch
 site_identify
@@ -3261,14 +3286,28 @@ class DomainTask(CommonTask):
                 "source": "port_scan_final_delta",
                 "port_scan_profile": "final_delta",
             } for site in sites])
+            probe_complete = bool(getattr(sites, "complete", True))
+            probe_error = str(getattr(sites, "error", "") or "")
             marked_pairs = self._mark_port_site_probe_state(
-                delta_info, "final_delta", "complete", site_count=len(sites))
+                delta_info,
+                "final_delta",
+                "complete" if probe_complete else "failed",
+                site_count=len(sites),
+                error=probe_error,
+            )
             self.site_list = sorted(set(self.site_list) | set(sites))
             summary = {
                 "delta_pair_count": len(delta_pairs),
                 "delta_site_count": len(set(sites)),
                 "delta_saved_count": saved,
             }
+            if not probe_complete:
+                summary.update({
+                    "_stage_status": "partial",
+                    "partial_reason": "port_site_probe_incomplete",
+                    "warning": probe_error or "port site probe incomplete",
+                    "error_count": max(int(getattr(sites, "failed_target_count", 0) or 0), 1),
+                })
             if marked_pairs < len(delta_pairs):
                 summary.update({
                     "_stage_status": "partial",
@@ -3317,9 +3356,12 @@ class DomainTask(CommonTask):
                 profile, self.task_id, e))
             return 0
 
+        probe_complete = bool(getattr(sites, "complete", True))
+        probe_error = str(getattr(sites, "error", "") or "")
+        probe_status = "complete" if probe_complete else "failed"
         if not sites:
             self._mark_port_site_probe_state(
-                ip_info_list, profile, "complete", site_count=0)
+                ip_info_list, profile, probe_status, site_count=0, error=probe_error)
             return 0
 
         source = "port_scan_{}".format(profile or "incremental")
@@ -3329,7 +3371,7 @@ class DomainTask(CommonTask):
             "port_scan_profile": profile,
         } for site in sites])
         self._mark_port_site_probe_state(
-            ip_info_list, profile, "complete", site_count=len(sites))
+            ip_info_list, profile, probe_status, site_count=len(sites), error=probe_error)
         with self._incremental_enrich_lock:
             self.site_list = list(set(self.site_list + sites))
             for site in sites:
@@ -4541,6 +4583,9 @@ class DomainTask(CommonTask):
         else:
             direct_domain_targets = self.domain_info_list
 
+        direct_probe_errors = []
+        direct_probe_failed_count = 0
+        direct_probe_input_count = 0
         if direct_domain_targets:
             direct_sites = probe_domain_sites(
                 direct_domain_targets,
@@ -4549,6 +4594,13 @@ class DomainTask(CommonTask):
                 source="post_seed_site" if Config.ASSET_SEED_PROBE else "direct_site",
                 ports=Config.ASSET_SEED_WEB_PORTS if Config.ASSET_SEED_PROBE else None,
             )
+            direct_probe_input_count = int(getattr(
+                direct_sites, "probed_target_count", len(direct_domain_targets)) or 0)
+            if not getattr(direct_sites, "complete", True):
+                direct_probe_errors.append(
+                    str(getattr(direct_sites, "error", "") or "direct site probe incomplete"))
+                direct_probe_failed_count = max(int(getattr(
+                    direct_sites, "failed_target_count", 0) or 0), 1)
             if direct_sites:
                 logger.info("find_site direct probe add {}, existing sites {}".format(
                     len(direct_sites), len(sites)))
@@ -4563,8 +4615,16 @@ class DomainTask(CommonTask):
         summary = {
             "input_count": len(self.domain_info_list),
             "output_count": len(set(sites)),
+            "direct_probe_input_count": direct_probe_input_count,
         }
         summary.update(delta_summary)
+        if direct_probe_errors:
+            summary.update({
+                "_stage_status": "partial",
+                "partial_reason": "direct_site_probe_incomplete",
+                "warning": "; ".join(direct_probe_errors)[:1000],
+                "error_count": direct_probe_failed_count,
+            })
         return summary
 
     def update_services(self, service_name, elapsed, summary=None):
@@ -4573,7 +4633,7 @@ class DomainTask(CommonTask):
     def update_task_field(self, field=None, value=None):
         self.base_update_task.update_task_field(field=field, value=value)
 
-    def run_stage(self, stage_name, func, input_count=None):
+    def run_stage(self, stage_name, func, input_count=None, continue_on_error=False):
         self.update_task_field("status", stage_name)
         if not self.base_update_task.start_stage(stage_name, input_count=input_count):
             logger.warning("skip stage {} because task is terminal, task_id:{}".format(stage_name, self.task_id))
@@ -4586,7 +4646,11 @@ class DomainTask(CommonTask):
         except Exception as e:
             elapse = time.time() - t1
             self.base_update_task.fail_stage(stage_name, e, elapsed=elapse)
-            raise
+            if not continue_on_error:
+                raise
+            logger.warning("optional stage {} failed task:{} error:{}".format(
+                stage_name, self.task_id, e))
+            return {"failed": True, "error": str(e)}
 
         elapse = time.time() - t1
         summary, stage_status = split_stage_summary(summary)
@@ -5320,6 +5384,10 @@ class DomainTask(CommonTask):
                     self.run_stage("port_scan", self.port_scan, input_count=len(self.domain_info_list))
                 if self.stop_if_terminal("ssl_cert"):
                     return
+                # 与全端口分支同因：SAN 反馈会在端口发现之后引入新域名/IP，
+                # 基线必须先冻结，非全端口没有后续补扫轮，晚冻结会把
+                # SAN 资产记为 processed 并挡在增量闭包之外
+                self.prepare_discovery_delta_state()
 
         if self.options.get("ssl_cert"):
             if self.options.get("port_scan_type") == "all" and Config.PORT_SCAN_TOP1000_FIRST:
@@ -5386,7 +5454,7 @@ class DomainTask(CommonTask):
         self.run_full_port_phase()
 
     def start_site_fetch(self, include_post_discovery=True):
-        self.run_stage("find_site", self.find_site, input_count=len(self.domain_info_list))
+        find_site_summary = self.run_stage("find_site", self.find_site, input_count=len(self.domain_info_list))
         if self.stop_if_terminal("fetch_site"):
             return
 
@@ -5396,6 +5464,7 @@ class DomainTask(CommonTask):
         web_site_fetch = WebSiteFetch(task_id=self.task_id,
                                       sites=self.site_list, options=self.options,
                                       scope_domain=[self.base_domain])
+        web_site_fetch.discovery_summary = find_site_summary or {}
         web_site_fetch.run_discovery()
 
         feedback_baseline_sites = {
@@ -5445,11 +5514,11 @@ class DomainTask(CommonTask):
     def post_processing_required(self):
         return bool(
             self.options.get("file_leak") or
-            is_nuclei_scan_enabled(self.options) or
             self.options.get("wayback_backtrack") or
             self.options.get("bing_deep") or
             self.options.get("js_deep") or
             self.options.get("framework_probe") or
+            self.options.get("shadow_asset") or
             self.options.get("ai_judge")
         )
 
@@ -5517,6 +5586,7 @@ class DomainTask(CommonTask):
                 lambda: waybackPaths.collect_wayback_paths(
                     self.task_id, self.base_domain),
                 input_count=1,
+                continue_on_error=True,
             )
 
         if self.stop_if_terminal("bing_deep"):
@@ -5531,6 +5601,7 @@ class DomainTask(CommonTask):
                     "bing_deep",
                     self.run_bing_deep_stage,
                     input_count=1,
+                    continue_on_error=True,
                 )
 
         if self.stop_if_terminal("js_deep"):
@@ -5545,6 +5616,7 @@ class DomainTask(CommonTask):
                     self.task_id, self.base_domain,
                     ai_enabled_fn=ai_judge.ai_enabled),
                 input_count=1,
+                continue_on_error=True,
             )
 
         if self.stop_if_terminal("framework_probe"):
@@ -5557,18 +5629,21 @@ class DomainTask(CommonTask):
                 "framework_probe",
                 lambda: frameworkProbe.run_framework_probe(self.task_id),
                 input_count=1,
+                continue_on_error=True,
             )
 
-        if self.stop_if_terminal("shadow_tag"):
-            return {"post_processing": False, "retry_required": False}
+        if self.options.get("shadow_asset"):
+            if self.stop_if_terminal("shadow_tag"):
+                return {"post_processing": False, "retry_required": False}
 
-        from app.services import shadowAsset
+            from app.services import shadowAsset
 
-        summaries["shadow_tag"] = self.run_stage(
-            "shadow_tag",
-            lambda: shadowAsset.shadow_tag_task(self.task_id),
-            input_count=1,
-        )
+            summaries["shadow_tag"] = self.run_stage(
+                "shadow_tag",
+                lambda: shadowAsset.shadow_tag_task(self.task_id),
+                input_count=1,
+                continue_on_error=True,
+            )
 
         if self.stop_if_terminal("ai_judge"):
             return {"post_processing": False, "retry_required": False}
@@ -5584,6 +5659,7 @@ class DomainTask(CommonTask):
                     "ai_judge",
                     lambda: ai_judge.judge_task_sites(self.task_id),
                     input_count=1,
+                    continue_on_error=True,
                 )
 
         file_leak_summary = summaries.get("file_leak", {}) or {}
@@ -5605,7 +5681,7 @@ class DomainTask(CommonTask):
             return {"finalized": False}
 
         # Host collision consumes the complete domain/IP evidence set, so it
-        # must run after optional directory/nuclei post-processing has ended.
+        # must run after optional directory post-processing has ended.
         self.start_find_vhost()
         if self.stop_if_terminal("common_run"):
             return {"finalized": False}
@@ -5635,9 +5711,8 @@ class DomainTask(CommonTask):
             "output_count": len(result),
         }
 
-    def start_poc_run(self):
-        """poc run"""
-        """服务识别（python）实现"""
+    def start_npoc_service_detection(self):
+        """仅执行 NPoC 协议与服务识别。"""
         if self.options.get("npoc_service_detection"):
             port_target_count = 0
             for ip_info in self.ip_info_list:
@@ -5645,44 +5720,9 @@ class DomainTask(CommonTask):
                     if port_info.port_id not in [80, 443, 843]:
                         port_target_count += 1
             self.run_stage("npoc_service_detection", self.npoc_service_detection, input_count=port_target_count)
-            if self.stop_if_terminal("poc_run"):
+            if self.stop_if_terminal("npoc_service_detection"):
                 return
 
-        """ *** npoc 调用 """
-        if self.options.get("poc_config"):
-            self.run_stage(
-                "poc_run",
-                lambda: self.web_site_fetch.risk_cruising(self.npoc_service_target_set),
-                input_count=len(self.web_site_fetch.poc_sites) + len(self.npoc_service_target_set)
-            )
-            if self.stop_if_terminal("weak_brute"):
-                return
-
-        """弱口令爆破服务"""
-        if self.options.get("brute_config"):
-            self.run_stage("weak_brute", self.brute_config, input_count=len(self.site_list) + len(self.npoc_service_target_set))
-
-    def brute_config(self):
-        plugins = []
-        brute_config = self.options.get("brute_config")
-        for x in brute_config:
-            if not x.get("enable"):
-                continue
-            plugins.append(x["plugin_name"])
-
-        if not plugins:
-            return {"output_count": 0}
-        targets = self.site_list.copy()
-        targets += list(self.npoc_service_target_set)
-        result = run_risk_cruising(targets=targets, plugins=plugins)
-        for item in result:
-            item["task_id"] = self.task_id
-            item["save_date"] = utils.curr_date()
-            utils.conn_db('vuln').insert_one(item)
-        return {
-            "input_count": len(targets),
-            "output_count": len(result),
-        }
 
     def _alive_site_host_map(self):
         host_map = {}
@@ -7027,7 +7067,7 @@ class DomainTask(CommonTask):
     def start_find_vhost(self):
         if self.options.get("findvhost"):
             self.run_stage("findvhost", self.find_vhost_vuln)
-            self.stop_if_terminal("poc_run")
+            self.stop_if_terminal("findvhost")
 
     # 搜索引擎调用
     def search_engines(self):
@@ -7226,7 +7266,7 @@ class DomainTask(CommonTask):
             for item in utils.conn_db("task_stage").find(
                 {
                     "task_id": self.task_id,
-                    "status": {"$in": ["partial", "done_with_warnings"]},
+                    "status": {"$in": ["partial", "done_with_warnings", "error"]},
                 },
                 {
                     "_id": 0,
@@ -7238,6 +7278,11 @@ class DomainTask(CommonTask):
                     "extra.warnings": 1,
                 },
             ):
+                if (
+                    item.get("status") == "error" and
+                    item.get("stage") not in OPTIONAL_POST_STAGES
+                ):
+                    continue
                 extra = item.get("extra") or {}
                 reasons = []
                 for value in (
@@ -7393,10 +7438,10 @@ class DomainTask(CommonTask):
 
         if getattr(self, "task_id", ""):
             self.refresh_post_discovery_context()
-        if self.stop_if_terminal("poc_run"):
+        if self.stop_if_terminal("npoc_service_detection"):
             return {"next_phase": "stopped", "post_required": False}
 
-        self.start_poc_run()
+        self.start_npoc_service_detection()
         if self.stop_if_terminal("post_processing"):
             return {"next_phase": "stopped", "post_required": False}
 

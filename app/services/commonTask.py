@@ -9,8 +9,7 @@ from app import utils
 from app import services
 from app.config import Config
 from app.modules import CollectSource, SiteAutoTag, WebSiteFetchStatus, WebSiteFetchOption
-from app.services.nuclei_scan import nuclei_scan
-from app.services import run_risk_cruising, BaseUpdateTask
+from app.services import BaseUpdateTask
 from app.services.storage import save_site_documents, save_url_page_map
 from app.services.edgeAsset import (
     classify_edge_host,
@@ -27,7 +26,6 @@ from app.services.katanaSpider import normalize_entry_candidate
 from app.services.pathDiscovery import redirect_destination_metadata
 from app.services.siteQuality import refresh_site_quality_clusters
 from app.services.taskStage import split_stage_summary
-from app.helpers.task import is_nuclei_scan_enabled
 from app.utils.site_quality import (
     SITE_QUALITY_VERSION,
     preferred_site_title,
@@ -117,6 +115,11 @@ def normalize_wih_content(record_type, content):
 
 def wih_content_hash(task_id, record_type, content):
     key = "{}|{}|{}".format(task_id, record_type, normalize_wih_content(record_type, content))
+    return hashlib.md5(key.encode("utf-8")).hexdigest()
+
+
+def wih_asset_content_hash(record_type, content):
+    key = "{}|{}".format(record_type, normalize_wih_content(record_type, content))
     return hashlib.md5(key.encode("utf-8")).hexdigest()
 
 
@@ -1994,11 +1997,18 @@ class WebSiteFetch(object):
                 path = urlparse(value).path or ""
                 if os.path.splitext(path.lower())[1] not in WIH_SCRIPT_RESOURCE_EXTENSIONS:
                     continue
-            origin = self.wih_site_origin(value)
-            if not origin or origin in seen:
+                # 脚本资源保留完整 URL：深层 chunk / source map 的路径
+                # 才是外部 WIH 需要分析的精确目标，降级成 origin 会丢内容
+                target = value.split("#", 1)[0].strip()
+                origin = self.wih_site_origin(target)
+                if not origin:
+                    continue
+            else:
+                target = self.wih_site_origin(value)
+            if not target or target in seen:
                 continue
-            seen.add(origin)
-            targets.append(origin)
+            seen.add(target)
+            targets.append(target)
             if target_type == "entry_origin":
                 entry_target_count += 1
             else:
@@ -2582,6 +2592,17 @@ class WebSiteFetch(object):
         summary.update(self.fetch_site_meta)
         summary["input_count"] = len(self.sites)
         summary["output_count"] = len(self.available_sites)
+        discovery_summary = getattr(self, "discovery_summary", {}) or {}
+        if (
+            not fetch_targets and not self.available_sites and
+            discovery_summary.get("_stage_status") == "partial"
+        ):
+            summary.update({
+                "_stage_status": "partial",
+                "partial_reason": "find_site_incomplete",
+                "warning": discovery_summary.get("warning") or "站点发现未完成，暂无有效探活输入",
+                "error_count": int(discovery_summary.get("error_count", 0) or 0),
+            })
         return summary
 
     def post_route_enrichment(self, route_urls):
@@ -3147,50 +3168,6 @@ class WebSiteFetch(object):
         )
         return allowed
 
-    def risk_cruising(self, npoc_service_target_set: set):
-        # *** 运行PoC任务, 需要自己在外层手动调用
-        poc_config = self.options.get("poc_config", [])
-        plugins = []
-        for info in poc_config:
-            if not info.get("enable"):
-                continue
-            plugins.append(info["plugin_name"])
-
-        poc_targets = self.active_poc_sites
-
-        if npoc_service_target_set is not None:
-            poc_targets = self.active_poc_sites | npoc_service_target_set
-
-        result = run_risk_cruising(plugins=plugins, targets=poc_targets)
-        for item in result:
-            item["task_id"] = self.task_id
-            item["save_date"] = utils.curr_date()
-            utils.conn_db('vuln').insert_one(item)
-
-    def nuclei_scan(self):
-        if not is_nuclei_scan_enabled(self.options):
-            logger.warning("skip nuclei_scan because explicit confirmation is missing, task_id:{}".format(
-                self.task_id))
-            return {
-                "input_count": 0,
-                "output_count": 0,
-                "skipped": True,
-                "skip_reason": "missing_explicit_confirm",
-            }
-        targets = self.active_poc_sites
-        logger.info("start nuclei_scan， poc_sites:{}".format(len(targets)))
-        scan_results = nuclei_scan(list(targets))
-        for item in scan_results:
-            item["task_id"] = self.task_id
-            item["save_date"] = utils.curr_date()
-            utils.conn_db('nuclei_result').insert_one(item)
-
-        logger.info("end nuclei_scan， result:{}".format(len(scan_results)))
-        return {
-            "input_count": len(targets),
-            "output_count": len(scan_results),
-        }
-
     def run_func(self, name: str, func: callable):
         logger.info("start run {}, {}".format(name, self.__str__()))
         self.base_update_task.update_task_field("status", name)
@@ -3615,13 +3592,6 @@ class WebSiteFetch(object):
             if summaries[WebSiteFetchStatus.FILE_LEAK].get("continuation_required"):
                 return summaries
 
-        """ *** 对站点运行 nuclei """
-        if is_nuclei_scan_enabled(self.options) and not stage_done(
-                WebSiteFetchStatus.NUCLEI_SCAN):
-            summaries[WebSiteFetchStatus.NUCLEI_SCAN] = self.run_func(
-                WebSiteFetchStatus.NUCLEI_SCAN, self.nuclei_scan)
-            if self.base_update_task.is_terminal():
-                return summaries
         return summaries
 
     def run(self):

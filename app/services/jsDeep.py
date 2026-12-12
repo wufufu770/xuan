@@ -90,32 +90,83 @@ def _download_js(url):
         return url, ""
 
 
+def _js_url_allowed(url, base_domain):
+    if not url or STATIC_SKIP_RE.search(url):
+        return False
+    try:
+        host = (urlparse(url).hostname or "").lower()
+    except ValueError:
+        return False
+    if not host:
+        return False
+    return host == base_domain or host.endswith("." + base_domain)
+
+
 def collect_js_urls(task_id, base_domain, max_files=None):
-    """从 url 集合收集目标域 JS 资源。"""
+    """合并三处已发现的 JS 候选：url 集合、wih all_url 证据、fileleak URL。
+
+    Katana 的原始 JS 主要落在 wih(record_type=all_url)，Wayback 落在
+    fileleak；只查 url 集合会把主来源全部漏掉。三来源轮询交错，避免
+    单一来源挤占全部预算。
+    """
     max_files = max_files or int(
         getattr(Config, "JS_DEEP_MAX_FILES", 150) or 150)
-    pattern = re.compile(r"\.js(\?|$)", re.I)
-
-    urls = []
+    pattern = re.compile(r"\.(js|mjs)(\?|$)", re.I)
     suffix = "." + base_domain
-    cursor = utils.conn_db("url").find(
-        {"task_id": task_id, "url": {"$regex": r"\.js(\?|$)"}},
-        {"_id": 0, "url": 1},
-    ).limit(JS_URL_QUERY_LIMIT)
-    for item in cursor:
-        url = str(item.get("url") or "")
-        if not url or STATIC_SKIP_RE.search(url):
-            continue
-        try:
-            host = (urlparse(url).hostname or "").lower()
-        except ValueError:
-            continue
-        if host and (host == base_domain or host.endswith(suffix)):
-            urls.append(url)
 
-    # 去重 + 排序保证断点重跑稳定
-    urls = sorted(set(urls))
-    return urls[:max_files]
+    def from_url_collection():
+        cursor = utils.conn_db("url").find(
+            {"task_id": task_id, "url": {"$regex": r"\.(js|mjs)(\?|$)"}},
+            {"_id": 0, "url": 1},
+        ).limit(JS_URL_QUERY_LIMIT)
+        for item in cursor:
+            url = str(item.get("url") or "")
+            if _js_url_allowed(url, base_domain):
+                yield url
+
+    def from_wih_all_url():
+        cursor = utils.conn_db("wih").find(
+            {"task_id": task_id, "record_type": "all_url"},
+            {"_id": 0, "content": 1},
+        ).limit(JS_URL_QUERY_LIMIT)
+        for item in cursor:
+            url = str(item.get("content") or "")
+            if pattern.search(url) and _js_url_allowed(url, base_domain):
+                yield url
+
+    def from_fileleak():
+        cursor = utils.conn_db("fileleak").find(
+            {"task_id": task_id, "url": {"$regex": r"\.(js|mjs)(\?|$)"}},
+            {"_id": 0, "url": 1},
+        ).limit(JS_URL_QUERY_LIMIT)
+        for item in cursor:
+            url = str(item.get("url") or "")
+            if _js_url_allowed(url, base_domain):
+                yield url
+
+    merged = []
+    seen = set()
+    for url in _interleave(from_url_collection(), from_wih_all_url(), from_fileleak()):
+        if url in seen:
+            continue
+        seen.add(url)
+        merged.append(url)
+        if len(merged) >= max_files:
+            break
+
+    # 排序保证断点重跑稳定（预算内再排序，超预算部分按来源公平截断）
+    return sorted(merged)
+
+
+def _interleave(*iterables):
+    """逐来源轮询取值，保证任一来源不会独占预算。"""
+    iterators = [iter(item) for item in iterables]
+    while iterators:
+        for it in list(iterators):
+            try:
+                yield next(it)
+            except StopIteration:
+                iterators.remove(it)
 
 
 def run_js_deep(task_id, base_domain, ai_enabled_fn=None):
@@ -257,6 +308,8 @@ def save_js_findings(task_id, findings):
     if not findings:
         return 0
 
+    from pymongo import UpdateOne
+
     conn = utils.conn_db("wih")
     existing = {
         str(item.get("fnv_hash"))
@@ -266,18 +319,57 @@ def save_js_findings(task_id, findings):
         if item.get("fnv_hash")
     }
     now = utils.curr_date()
-    docs = []
-    seen = set()
+    now_obj = utils.curr_date_obj()
+
+    # 同一值可能出现在多个 JS 文件里：先按 hash 聚合本批证据，
+    # 每个值只写一次，但把全部来源并进 $addToSet
+    batch = {}
     for record in findings:
         fnv = str(record.get("fnv_hash") or "")
-        if fnv in existing or fnv in seen:
+        if not fnv:
             continue
-        seen.add(fnv)
-        doc = dict(record)
-        doc["save_date"] = now
-        doc["update_date"] = now
-        docs.append(doc)
+        source_url = str(record.get("source_url") or record.get("site") or "")
+        collector = str(record.get("collector") or "js_deep")
+        entry = batch.setdefault(fnv, {"record": record, "source_urls": [], "collectors": []})
+        if source_url and source_url not in entry["source_urls"]:
+            entry["source_urls"].append(source_url)
+        if collector and collector not in entry["collectors"]:
+            entry["collectors"].append(collector)
 
-    if docs:
-        conn.insert_many(docs)
-    return len(docs)
+    operations = []
+    new_count = 0
+    for fnv, entry in batch.items():
+        record = entry["record"]
+        source_urls = entry["source_urls"]
+        collectors = entry["collectors"]
+        update = {
+            "$set": {
+                "update_date": now_obj,
+                "last_source_url": source_urls[-1] if source_urls else "",
+            },
+            "$addToSet": {},
+        }
+        if source_urls:
+            update["$addToSet"]["evidence_sources"] = {"$each": source_urls}
+            update["$addToSet"]["source_urls"] = {"$each": source_urls}
+        if collectors:
+            update["$addToSet"]["collectors"] = {"$each": collectors}
+
+        if fnv not in existing:
+            doc = dict(record)
+            doc["save_date"] = now
+            doc["first_save_date"] = now
+            # 证据数组与 update_date 统一由 $addToSet/$set 管理：
+            # Mongo 禁止同一更新里两个操作符修改同一路径（code 40），
+            # upsert 插入时 $addToSet 会自行初始化数组
+            for field in ("update_date", "evidence_sources", "source_urls", "collectors"):
+                doc.pop(field, None)
+            update["$setOnInsert"] = doc
+            new_count += 1
+
+        operations.append(UpdateOne(
+            {"task_id": task_id, "fnv_hash": fnv}, update, upsert=True))
+
+    if operations:
+        conn.bulk_write(operations, ordered=False)
+    return new_count

@@ -2,7 +2,6 @@ import sys
 import os
 import fcntl
 import time
-import threading
 import ipaddress
 from urllib.parse import urlparse
 from bson import ObjectId
@@ -1190,24 +1189,9 @@ def arl_update():
     if is_run_flask_routes():
         return
 
-    npoc_info_update()
     cleanup_tmp_files()
 
     run_db_migrations()
-
-
-# 创建锁，防止多线程同时更新
-lock = threading.Lock()
-
-
-def npoc_info_update():
-    from app.services.npoc import NPoC
-    with lock:
-        if conn_db('poc').count_documents({}) > 0:
-            return
-
-        n = NPoC()
-        n.sync_to_db()
 
 
 # 判断是否是-m flask routes 模式运行

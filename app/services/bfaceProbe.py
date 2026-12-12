@@ -133,7 +133,9 @@ def run_bface_discover(task_id, base_domain, domain_task=None, max_site_update=2
         domain_info_list = domain_task.build_domain_info(new_domains)
         resolved_infos = [
             info for info in domain_info_list
-            if getattr(info, "domain", "") and getattr(info, "ips", [])
+            if getattr(info, "domain", "") and (
+                getattr(info, "ip_list", None) or getattr(info, "ips", [])
+            )
         ]
         if resolved_infos:
             domain_task.save_domain_info_list(

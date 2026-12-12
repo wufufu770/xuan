@@ -386,7 +386,7 @@ class AIJudge(ARLResource):
             "celery_id": str(async_result),
             "site_count": len(site_ids),
             "collection": collection,
-            "hint": "研判结果写回站点 ai_state/ai_summary/ai_priority 字段",
+            "hint": "研判结果写回 ai_state/ai_summary/ai_priority/risk_level/priority_score/entry_point 等字段",
         })
 
 
@@ -425,7 +425,9 @@ class AIJudgeResult(ARLResource):
 
         fields = {
             "_id": 1, "site": 1, "title": 1,
-            "ai_state": 1, "ai_summary": 1, "ai_priority": 1,
+            "ai_state": 1, "ai_summary": 1, "ai_priority": 1, "risk_level": 1,
+            "priority_score": 1, "entry_point": 1, "attack_surface": 1,
+            "possible_findings": 1, "evidence": 1, "next_steps": 1, "confidence": 1,
             "ai_error": 1, "ai_judged_date": 1,
         }
         items = []

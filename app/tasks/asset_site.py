@@ -3,7 +3,6 @@ from app import utils
 from app.services.commonTask import CommonTask, WebSiteFetch
 from app.modules import TaskStatus
 from app.helpers.message_notify import push_email, push_dingding
-from app.tasks.poc import RiskCruising
 from app.services import webhook
 from app.services.monitorScheduler import update_job_run
 from app.services.storage import save_site_documents
@@ -101,9 +100,25 @@ def asset_site_update_task(task_id, scope_id, scheduler_id):
         task.set_end_time()
 
 
-class AddAssetSiteTask(RiskCruising):
+class AddAssetSiteTask(CommonTask):
     def __init__(self, task_id):
         super().__init__(task_id=task_id)
+        self.task_id = task_id
+        self.query = {"_id": ObjectId(task_id)}
+        self.task_data = utils.conn_db('task').find_one(self.query)
+        self.options = self.task_data.get("options", {})
+        self.targets = self.task_data.get("cruising_target", [])
+        self.user_target_site_set = set()
+
+    def update_task_field(self, field, value):
+        utils.conn_db('task').update_one(self.query, {"$set": {field: value}})
+
+    def pre_set_site(self):
+        for target in self.targets:
+            if "://" not in target:
+                self.user_target_site_set.add("http://{}".format(target))
+            elif target.startswith(("http://", "https://")):
+                self.user_target_site_set.add(target)
 
     def asset_site_deduplication(self):
         related_scope_id = self.options.get("related_scope_id", "")
@@ -135,6 +150,16 @@ class AddAssetSiteTask(RiskCruising):
             web_site_fetch.run()
 
         self.common_run()
+
+    def run(self):
+        try:
+            self.update_task_field("start_time", utils.curr_date())
+            self.work()
+            self.update_task_field("status", TaskStatus.DONE)
+        except Exception as e:
+            self.update_task_field("status", TaskStatus.ERROR)
+            logger.exception(e)
+        self.update_task_field("end_time", utils.curr_date())
 
 
 # 添加资产站点任务

@@ -1,3 +1,4 @@
+import re
 from bson import ObjectId
 from flask_restx import Resource, Api, reqparse, fields, Namespace
 from app.utils import get_logger, auth
@@ -14,6 +15,7 @@ base_search_fields = {
     'port': fields.Integer(description="端口"),
     'cert.subject_dn': fields.String(description="主题名称"),
     'cert.issuer_dn': fields.String(description="签发者名称"),
+    'keyword': fields.String(description="全局关键词(IP/主题名称/签发者名称)"),
     'cert.serial_number ': fields.String(description="序列号"),
     'cert.validity.start': fields.String(description="开始时间"),
     'cert.validity.end': fields.String(description="结束时间"),
@@ -31,6 +33,18 @@ base_search_fields.update(base_query_fields)
 @ns.route('/')
 class ARLCert(ARLResource):
     parser = get_arl_parser(base_search_fields, location='args')
+
+    def build_db_query(self, args):
+        args = dict(args or {})
+        keyword = str(args.pop("keyword", "") or "").strip()
+        query = super().build_db_query(args)
+        if keyword:
+            regex = {"$regex": re.escape(keyword), "$options": "i"}
+            query.setdefault("$and", []).append({"$or": [
+                {field: regex}
+                for field in ("ip", "cert.subject_dn", "cert.issuer_dn")
+            ]})
+        return query
 
     @auth
     @ns.expect(parser)

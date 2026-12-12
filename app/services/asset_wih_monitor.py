@@ -35,7 +35,11 @@ class AssetWihMonitor(object):
         :return:
         """
 
-        query = {"scope_id": self.scope_id, "fnv_hash": str(record.fnv_hash)}
+        from app.services.commonTask import wih_asset_content_hash
+
+        asset_hash = wih_asset_content_hash(
+            getattr(record, "recordType", ""), getattr(record, "content", ""))
+        query = {"scope_id": self.scope_id, "asset_hash": asset_hash}
         item = utils.conn_db('asset_wih').find_one(query)
         if item:
             return True
@@ -44,16 +48,21 @@ class AssetWihMonitor(object):
     def save_asset_wih_record(self, record: WihRecord):
         """
         保存到数据库
-        :param record: 
-        :return: 
+        :param record:
+        :return:
         """
 
+        from app.services.commonTask import wih_asset_content_hash
+
+        asset_hash = wih_asset_content_hash(
+            getattr(record, "recordType", ""), getattr(record, "content", ""))
         if self.have_asset_wih_record(record):
             return
 
         item = record.dump_json()
 
         item["scope_id"] = self.scope_id
+        item["asset_hash"] = asset_hash
         curr_date = utils.curr_date_obj()
         item["save_date"] = curr_date
         item["update_date"] = curr_date

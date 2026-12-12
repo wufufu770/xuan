@@ -53,7 +53,6 @@ def wrap_domain_executors(base_domain=None, job_id=None, scope_id=None, options=
             'port_scan_type': 'test',
             'port_scan': True,
             'service_detection': False,
-            'service_brute': False,
             'os_detection': False,
             'site_identify': False,
             'site_capture': False,

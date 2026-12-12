@@ -108,12 +108,6 @@ class AssetScopeType:
     IP = "ip"
 
 
-class PoCCategory:
-    POC = "漏洞PoC"
-    SNIFFER = "协议识别"
-    SYSTEM_BRUTE = "服务弱口令"
-    WEBB_RUTE = "应用弱口令"
-
 
 class WebSiteFetchOption:
     # 针对WEB站点，可选功能选项
@@ -121,9 +115,7 @@ class WebSiteFetchOption:
     SEARCH_ENGINES = "search_engines"
     SITE_SPIDER = "site_spider"
     FILE_LEAK = "file_leak"
-    POC_RUN = "poc_config"
     SITE_IDENTIFY = "site_identify"
-    NUCLEI_SCAN = "nuclei_scan"  # nuclei 扫描
     Info_Hunter = "web_info_hunter"  # 对 JS 调用WebInfoHunter
 
 
@@ -136,8 +128,6 @@ class WebSiteFetchStatus:
     RUNTIME_ARTIFACT = "runtime_artifact"
     FILE_LEAK = "file_leak"
     SITE_IDENTIFY = "site_identify"
-    POC_RUN = "poc_run"
-    NUCLEI_SCAN = "nuclei_scan"
     Info_Hunter = "web_info_hunter"  # 对 JS 调用WebInfoHunter
 
 
@@ -181,9 +171,6 @@ class CeleryAction:
 
     """同步已有任务"""
     DOMAIN_TASK_SYNC_TASK = "domain_task_sync_task"
-
-    """PoC运行任务"""
-    RUN_RISK_CRUISING = "run_risk_cruising"
 
     """Fofa 查询任务"""
     FOFA_TASK = "fofa_task"

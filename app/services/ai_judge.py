@@ -11,7 +11,7 @@ from app.config import Config, basedir
 
 logger = utils.get_logger()
 
-MAX_BATCH_SITES = 50
+MAX_BATCH_SITES = 25
 AI_JUDGED_STATE = "judged"
 AI_PENDING_STATE = "pending"
 
@@ -335,16 +335,73 @@ def build_site_brief(site_doc, index, max_paths=10, max_vulns=5):
     return brief
 
 
+PRIORITY_RISK_LEVELS = {
+    "P0": "high",
+    "P1": "medium",
+    "P2": "low",
+    "P3": "low",
+}
+RISK_LEVELS = ("high", "medium", "low")
+
+
+def normalize_risk_level(priority, risk_level=None):
+    expected = PRIORITY_RISK_LEVELS.get(str(priority or "").strip().upper(), "low")
+    value = str(risk_level or "").strip().lower()
+    return value if value == expected else expected
+
+
+def normalize_confidence(value):
+    value = str(value or "").strip().lower()
+    return value if value in RISK_LEVELS else "medium"
+
+
 JUDGE_SYSTEM_PROMPT = (
-    "你是 SRC 漏洞挖掘领域的资产研判专家。根据给定的 Web 资产信息，"
-    "评估每个资产对漏洞挖掘的价值并给出结论。"
-    "你必须只输出一个 JSON 数组，不要输出任何其他文字。"
-    "数组每个元素形如："
-    '{"id": <输入中的id>, "ai_priority": "P0|P1|P2|P3", "ai_summary": "<不超过80字的中文结论>"}。'
-    "ai_priority 含义：P0=高价值目标(登录口/管理后台/上传/API网关/已知组件可打)，"
-    "P1=有价值(业务系统/多接口/疑似未授权面)，P2=一般(静态页/官网)，P3=低价值(默认页/无效/纯跳转)。"
-    "ai_summary 需指出研判依据（指纹/路径/标题特征）和下一步测试建议。"
+    "你是 SRC 资产测绘与漏洞挖掘优先级研判专家。"
+    "请根据输入的站点、标题、指纹、路径、HTTP 状态和历史证据，"
+    "评估每个站点最值得优先核查的方向，帮助用户决定先从哪里入手。"
+    "只允许依据输入证据分析，不得编造未提供的漏洞、路径、参数、凭证或组件。"
+    "漏洞类型只能作为疑似方向，不能断言站点一定存在漏洞；"
+    "证据不足时必须降低 confidence，并说明缺少什么证据。"
+    "你必须只输出一个 JSON 数组，不要输出任何其他文字。数组每个元素形如："
+    '{"id": <输入中的id>, "ai_priority": "P0|P1|P2|P3", '
+    '"risk_level": "high|medium|low", "priority_score": <0-100的整数>, '
+    '"entry_point": "<最值得优先核查的入口>", '
+    '"attack_surface": ["<1-3个暴露面"], "possible_findings": ["<疑似结果"], '
+    '"evidence": ["<判断依据"], "next_steps": ["<1-3条授权核查建议"], '
+    '"confidence": "high|medium|low", "ai_summary": "<不超过100字的中文结论>"}。'
+    "ai_priority 与 risk_level 对应：P0=high，P1=medium，P2/P3=low，必须一致。"
+    "priority_score 用于站点间排序，不代表漏洞存在概率：80-100优先入手，"
+    "50-79值得核查，0-49低优先级。管理后台、登录入口、上传点、API 文档、"
+    "调试入口、敏感组件或明显未授权暴露面应获得更高分。"
+    "entry_point 必须尽量具体，例如 /login、/api-docs、/upload，不要只写首页或后台。"
+    "possible_findings 必须标注疑似，next_steps 不得提供利用载荷或破坏性操作。"
 )
+
+PRIORITY_SCORES = {
+    "P0": 90,
+    "P1": 70,
+    "P2": 40,
+    "P3": 20,
+}
+
+
+def normalize_ai_list(value, max_items=3):
+    if not isinstance(value, list):
+        return []
+    result = []
+    for item in value:
+        text = str(item or "").strip()
+        if text:
+            result.append(text[:300])
+    return result[:max_items]
+
+
+def normalize_priority_score(priority, value):
+    try:
+        score = int(value)
+    except (TypeError, ValueError):
+        score = PRIORITY_SCORES.get(priority, 40)
+    return max(0, min(100, score))
 
 
 def judge_site_batch(site_docs, scope="批量研判", max_paths=10):
@@ -393,6 +450,16 @@ def judge_site_batch(site_docs, scope="批量研判", max_paths=10):
                     "ai_state": AI_JUDGED_STATE,
                     "ai_summary": summary[:300],
                     "ai_priority": priority,
+                    "risk_level": normalize_risk_level(
+                        priority, (item or {}).get("risk_level")),
+                    "priority_score": normalize_priority_score(
+                        priority, (item or {}).get("priority_score")),
+                    "entry_point": str((item or {}).get("entry_point") or "").strip()[:300],
+                    "attack_surface": normalize_ai_list((item or {}).get("attack_surface")),
+                    "possible_findings": normalize_ai_list((item or {}).get("possible_findings")),
+                    "evidence": normalize_ai_list((item or {}).get("evidence"), max_items=5),
+                    "next_steps": normalize_ai_list((item or {}).get("next_steps")),
+                    "confidence": normalize_confidence((item or {}).get("confidence")),
                     "ai_judged_date": now,
                 }
                 judged_count += 1
@@ -472,7 +539,7 @@ def judge_sites_by_ids(site_ids, collection="site", scope="批量研判"):
     return result
 
 
-def judge_task_sites(task_id, collection="site", max_sites=100):
+def judge_task_sites(task_id, collection="site", max_sites=2000):
     """任务后处理：对本任务所有未研判站点自动打分。"""
     query = {"task_id": str(task_id), "ai_state": {"$exists": False}}
     docs = list(utils.conn_db(collection).find(query, {"_id": 1}).limit(max_sites))

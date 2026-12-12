@@ -1,4 +1,5 @@
 from app import utils
+from app.utils.scope import target_in_scope
 from .scope import get_scope_by_scope_id
 
 
@@ -34,11 +35,7 @@ def find_site_by_scope_id(scope_id):
 
 # 检查用户提交的站点，判断是否符合范围,
 def check_asset_site_in_scope(site: str, scope_array: list) -> bool:
-    for scope in scope_array:
-        # 简单判断下
-        if scope in site:
-            return True
-    return False
+    return target_in_scope(site, scope_array)
 
 
 # 用户提交的站点，判断出哪些是不符合范围的
@@ -46,8 +43,11 @@ def find_asset_site_not_in_scope(sites: list, scope_id: str) -> list:
     ret = []
     scopes = get_scope_by_scope_id(scope_id)
     scope_array = scopes.get("scope_array", [])
+    black_scope_array = scopes.get("black_scope_array") or []
+    if not black_scope_array:
+        black_scope_array = str(scopes.get("black_scope") or "").split(",")
     for site in sites:
-        if not check_asset_site_in_scope(site, scope_array):
+        if not target_in_scope(site, scope_array, black_scope_array):
             ret.append(site)
 
     return ret
