@@ -82,12 +82,6 @@ services:
       ARL_CONCURRENCY: "2"
     env_file:
       - dev-credentials.env
-    extra_hosts:
-      - "xlanl-e2e-marker2.dev:172.18.0.4"
-    networks:
-      default:
-        aliases:
-          - xlanl-e2e-marker2.dev
     volumes:
       - ./dev-config.yaml:/opt/ARL/app/config.yaml
       - arl_dev_logs:/opt/ARL/logs

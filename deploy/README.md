@@ -81,8 +81,6 @@ cd web && npm run dev
 - 后端代码改动需要重建镜像：`docker compose ... build web worker scheduler && up -d ...`
   （代码烧进镜像，无 bind mount；nginx 会在 web 重建后缓存旧 DNS，必要时 `docker restart arl_dev_nginx`）。
 - 模板库卷 `arl_dev_poc_library` 跨容器重建持久化 nuclei 模板文件（教训：之前模板写在容器层，重建即丢）。
-- 测试基础设施：worker 服务的网络别名 + extra_hosts 提供 `xlanl-e2e-marker2.dev` → worker 自身:80，
-  用于 POC 扫描 E2E 的必命中靶场（详见 POC 库页面的试跑功能）。
 
 ## 凭据与配置边界
 
