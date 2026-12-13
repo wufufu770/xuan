@@ -5,10 +5,15 @@ cd /opt/ARL
 
 ROLE="${ROLE:-web}"
 
+# 没有挂卷时也要保证日志与会话池目录存在（gunicorn 的日志文件不会自建目录）
+mkdir -p /opt/ARL/logs /opt/ARL/data/session_pool
+
 case "${ROLE}" in
   web)
-    # 面向容器网络 0.0.0.0（由 nginx 反代对外）；容器内不再只绑 127.0.0.1
-    exec gunicorn -w 2 -b 0.0.0.0:5013 app.main:arl_app \
+    # 面向容器网络 0.0.0.0（由 nginx 反代对外）；容器内不再只绑 127.0.0.1。
+    # 超时默认 120s，与线上 systemd 单元保持一致（部分分析型接口冷启动可达 60–90s）。
+    exec gunicorn -w "${ARL_WEB_WORKERS:-2}" -b 0.0.0.0:5013 app.main:arl_app \
+      --timeout "${ARL_WEB_TIMEOUT:-120}" \
       --access-logfile /opt/ARL/logs/arl_web_access.log \
       --error-logfile /opt/ARL/logs/arl_web_error.log
     ;;

@@ -1,0 +1,19 @@
+# ARL Worker 模板单元：arl-worker@main / arl-worker@heavy / ...
+# 实例名 → 队列的映射见 deploy/arl-worker-start.sh
+[Unit]
+Description=ARL worker (%i)
+After=network-online.target arl-infra.service
+Requires=arl-infra.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/ARL
+EnvironmentFile=/etc/arl/credentials.env
+Environment=PATH=/opt/ARL/venv/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/ARL/deploy/arl-worker-start.sh %i
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

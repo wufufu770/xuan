@@ -1,4 +1,5 @@
-FROM python:3.12-slim
+ARG PYTHON_IMAGE=python:3.12-slim
+FROM ${PYTHON_IMAGE}
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -25,35 +26,48 @@ COPY requirements.lock.txt ./
 RUN pip install --no-cache-dir -r requirements.lock.txt
 
 # NPoC（xing 包）与生产 install.sh 同语义：editable 安装
-COPY ARL-NPoC /opt/ARL-NPoC
-RUN pip install --no-cache-dir --no-deps -e /opt/ARL-NPoC
+COPY ARL-NPoC /opt/ARL/ARL-NPoC
+RUN pip install --no-cache-dir --no-deps -e /opt/ARL/ARL-NPoC
 
 COPY app ./app
 COPY arl_tool ./arl_tool
 COPY tools ./tools
 
-# 扫描器二进制（dev_up.sh 从发行包 payload/bin 阶段到上下文 bin/）
+# 扫描器二进制：来自构建上下文的 bin/（dev_up.sh / 安装脚本从发行包阶段进来）。
+# 仓库里只保留占位文件，所以干净克隆也能构建——只是容器内没有扫描器，
+# 相关任务阶段会在运行时报缺少工具，不影响 Web/API。
 COPY bin /usr/local/bin-staged
+RUN set -eux; \
+    find /usr/local/bin-staged -maxdepth 1 -type f ! -name '.*' -exec install -m 0755 {} /usr/local/bin/ \; ; \
+    rm -rf /usr/local/bin-staged; \
+    for f in /opt/ARL/tools/hostcollision-engine /opt/ARL/app/tools/massdns; do \
+      if [ -f "$f" ]; then chmod +x "$f"; fi; \
+    done
 
-# Chrome for Testing：构建上下文未带 tools/chrome-for-testing 时（新 clone）自举下载
-RUN if [ ! -x /opt/ARL/tools/chrome-for-testing/151.0.7922.34/chrome-linux64/chrome ]; then \
-      curl -fL --retry 3 -o /tmp/chrome.zip \
-        https://storage.googleapis.com/chrome-for-testing-public/151.0.7922.34/linux64/chrome-linux64.zip \
-      && mkdir -p /opt/ARL/tools/chrome-for-testing/151.0.7922.34 \
-      && unzip -q /tmp/chrome.zip -d /opt/ARL/tools/chrome-for-testing/151.0.7922.34 \
-      && chmod +x /opt/ARL/tools/chrome-for-testing/151.0.7922.34/chrome-linux64/chrome \
-      && rm -f /tmp/chrome.zip; \
+# Chrome for Testing：构建上下文带了 tools/chrome-for-testing 就直接用；
+# 否则按 CHROME_URL 自举下载（默认走 npmmirror，Google 官方源在部分网络不可达）。
+# 下载失败不中断构建：镜像只是少了浏览器，截图 / Bing browser 模式 / 动态渲染在
+# 运行时会明确报错，可在部署时把 Chrome 挂到同一目录补上。
+ARG CHROME_VERSION=151.0.7922.34
+ARG CHROME_URL=https://registry.npmmirror.com/-/binary/chrome-for-testing/${CHROME_VERSION}/linux64/chrome-linux64.zip
+RUN set -eux; \
+    chrome_dir="/opt/ARL/tools/chrome-for-testing/${CHROME_VERSION}"; \
+    if [ ! -x "${chrome_dir}/chrome-linux64/chrome" ] && [ -n "${CHROME_URL}" ]; then \
+      mkdir -p "${chrome_dir}"; \
+      if curl -fsSL --retry 3 --connect-timeout 20 -o /tmp/chrome.zip "${CHROME_URL}"; then \
+        unzip -q /tmp/chrome.zip -d "${chrome_dir}"; \
+        chmod +x "${chrome_dir}/chrome-linux64/chrome"; \
+      else \
+        echo "WARN: Chrome for Testing 下载失败，镜像不含浏览器"; \
+      fi; \
+      rm -f /tmp/chrome.zip; \
     fi
+
 # phantomjs（git 内为 .gz——原始二进制 67MB 超 REST 限制），构建期解压
 RUN if [ ! -x /opt/ARL/app/tools/phantomjs ] && [ -f /opt/ARL/app/tools/phantomjs.gz ]; then \
       gunzip -k /opt/ARL/app/tools/phantomjs.gz \
       && chmod +x /opt/ARL/app/tools/phantomjs; \
     fi
-RUN find /usr/local/bin-staged -maxdepth 1 -type f \
-      -exec install -m 0755 {} /usr/local/bin/ \; \
-    && rm -rf /usr/local/bin-staged \
-    && chmod +x /opt/ARL/tools/hostcollision-engine \
-    && chmod +x /opt/ARL/app/tools/massdns
 
 # 运行期配置由 compose 以卷挂载覆盖（dev-config.yaml）
 COPY app/config.yaml.template app/config.yaml

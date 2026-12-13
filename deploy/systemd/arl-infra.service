@@ -1,0 +1,15 @@
+# ARL 基础设施（MongoDB + RabbitMQ，docker compose 承载，应用走 systemd）
+[Unit]
+Description=ARL infrastructure (MongoDB + RabbitMQ via docker compose)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/ARL
+ExecStart=/usr/bin/docker compose -f deploy/docker-compose.infrastructure.yml --env-file /etc/arl/credentials.env up -d
+ExecStop=/usr/bin/docker compose -f deploy/docker-compose.infrastructure.yml --env-file /etc/arl/credentials.env stop
+
+[Install]
+WantedBy=multi-user.target

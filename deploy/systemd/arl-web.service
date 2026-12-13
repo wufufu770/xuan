@@ -1,0 +1,19 @@
+# ARL Web API（gunicorn，经由仓库 entrypoint.sh 分派）
+[Unit]
+Description=ARL web (gunicorn :5013)
+After=network-online.target arl-infra.service
+Requires=arl-infra.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/ARL
+EnvironmentFile=/etc/arl/credentials.env
+Environment=ROLE=web
+Environment=PATH=/opt/ARL/venv/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/ARL/entrypoint.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

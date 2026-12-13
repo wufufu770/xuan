@@ -1,0 +1,19 @@
+# ARL 调度器（周期监控任务下发）
+[Unit]
+Description=ARL scheduler
+After=network-online.target arl-infra.service
+Requires=arl-infra.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/ARL
+EnvironmentFile=/etc/arl/credentials.env
+Environment=ROLE=scheduler
+Environment=PATH=/opt/ARL/venv/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/ARL/entrypoint.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

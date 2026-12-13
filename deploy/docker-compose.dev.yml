@@ -57,6 +57,7 @@ services:
       - ./dev-config.yaml:/opt/ARL/app/config.yaml
       - arl_dev_logs:/opt/ARL/logs
       - arl_dev_session_pool:/opt/ARL/data/session_pool
+      - arl_dev_poc_library:/opt/ARL/data/poc_library
     depends_on:
       mongodb:
         condition: service_healthy
@@ -81,9 +82,16 @@ services:
       ARL_CONCURRENCY: "2"
     env_file:
       - dev-credentials.env
+    extra_hosts:
+      - "xlanl-e2e-marker2.dev:172.18.0.4"
+    networks:
+      default:
+        aliases:
+          - xlanl-e2e-marker2.dev
     volumes:
       - ./dev-config.yaml:/opt/ARL/app/config.yaml
       - arl_dev_logs:/opt/ARL/logs
+      - arl_dev_poc_library:/opt/ARL/data/poc_library
     depends_on:
       mongodb:
         condition: service_healthy
@@ -119,7 +127,7 @@ services:
       - "5003:5003"
     volumes:
       - ./nginx.dev.conf:/etc/nginx/conf.d/default.conf:ro
-      - ../docker/xuanlan:/usr/share/nginx/xuanlan:ro
+      - ../web/dist:/usr/share/nginx/xuanlan:ro
     depends_on:
       - web
 
@@ -128,3 +136,4 @@ volumes:
   arl_dev_rabbitmq_data:
   arl_dev_logs:
   arl_dev_session_pool:
+  arl_dev_poc_library:

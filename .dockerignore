@@ -11,3 +11,8 @@ app/config.yaml
 app/config.yaml.bak-local
 .pytest_cache
 docker/xuanlan/assets
+web/node_modules
+web/dist
+tests
+*.md
+!README.md
