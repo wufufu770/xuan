@@ -35,6 +35,7 @@ BOOLEAN_OPTION_FIELDS = [
     "framework_probe",
     "shadow_asset",
     "ai_judge",
+    "poc_scan",
 ]
 
 

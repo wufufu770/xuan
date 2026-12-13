@@ -48,6 +48,7 @@ TASK_STAGE_DISPLAY_NAMES = {
     "framework_probe": "框架驱动探测",
     "shadow_tag": "影子资产识别",
     "ai_judge": "AI 资产研判",
+    "poc_scan": "POC 扫描（nuclei）",
     "findvhost": "Host 碰撞",
     "npoc_service_detection": "服务协议识别",
     "common_run": "统计同步",
@@ -105,6 +106,7 @@ TASK_STAGE_ORDER = [
     "framework_probe",
     "shadow_tag",
     "ai_judge",
+    "poc_scan",
     "findvhost",
     "common_run",
 ]

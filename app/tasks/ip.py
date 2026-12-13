@@ -305,6 +305,21 @@ class IPTask(CommonTask):
             item["save_date"] = utils.curr_date()
             utils.conn_db('npoc_service').insert_one(item)
 
+    def poc_scan(self):
+        # 与 domain 收尾的 poc_scan 同一套实现：对发现站点跑启用的 nuclei 模板
+        from app.services import poc_library
+
+        targets = list(dict.fromkeys(
+            str(site) for site in (self.site_list or []) if site))
+        if not targets:
+            return
+
+        findings, _meta = poc_library.run_scan(targets)
+        poc_library.save_hits(
+            self.task_id,
+            str(self.options.get("related_scope_id") or self.scope_id or ""),
+            findings)
+
     def run(self):
         base_update = self.base_update_task
         base_update.update_task_field("start_time", utils.curr_date())
@@ -338,6 +353,13 @@ class IPTask(CommonTask):
                                       sites=self.site_list,
                                       options=self.options)
         web_site_fetch.run()
+
+        if self.options.get("poc_scan"):
+            base_update.update_task_field("status", "poc_scan")
+            t1 = time.time()
+            self.poc_scan()
+            elapse = time.time() - t1
+            base_update.update_services("poc_scan", elapse)
 
         """服务识别（python）实现"""
         if self.options.get("npoc_service_detection"):

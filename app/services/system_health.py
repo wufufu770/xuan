@@ -56,10 +56,10 @@ def collect_health():
         pass
     health["fengniao_token"] = feng
 
-    # 漏洞严重度分布（vulnerability + nuclei_vul 聚合，权威口径）
+    # 命中严重度分布（新 POC 库 poc_result 为权威口径；旧集合保留兼容聚合）
     sev = {}
     try:
-        for coll in ("vulnerability", "nuclei_vul"):
+        for coll in ("vulnerability", "nuclei_vul", "poc_result"):
             for row in conn(coll).aggregate([
                     {"$group": {"_id": {"$toLower": {"$ifNull": ["$severity", "unknown"]}},
                                 "n": {"$sum": 1}}}]):

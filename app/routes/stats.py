@@ -66,3 +66,100 @@ class StatsSummary(ARLResource):
             "health": collect_health(),
         }
         return {"code": 200, "message": "success", "data": data}
+
+
+@ns.route('/runtime/')
+class StatsRuntime(ARLResource):
+    @auth
+    def get(self):
+        """运行状态：组件连通性、celery worker 在线、队列积压、调度活动、近期任务健康。
+
+        所有子项独立容错，单项失败不影响整体返回。
+        """
+        runtime = {}
+
+        # Mongo：一个最便宜的查询即可判定可达
+        try:
+            conn('task').find_one({}, {'_id': 1})
+            runtime['mongo_ok'] = True
+        except Exception:
+            runtime['mongo_ok'] = False
+
+        # Broker + celery worker：连接失败=不可达；ping 单独容错（worker 未启动不影响 broker 判定）
+        workers = []
+        broker_ok = False
+        backlog = {}
+        try:
+            from app.celerytask import celery
+            from app.modules import CeleryRoutingKey
+            queue_names = [v for k, v in vars(CeleryRoutingKey).items()
+                           if not k.startswith('_') and isinstance(v, str)]
+            with celery.connection() as broker_conn:
+                channel = broker_conn.default_channel
+                broker_ok = True
+                for name in queue_names:
+                    try:
+                        declared = channel.queue_declare(name, passive=True)
+                        backlog[name] = {
+                            "messages": int(declared.message_count or 0),
+                            "consumers": int(declared.consumer_count or 0),
+                        }
+                    except Exception:
+                        # passive declare 遇到不存在的队列会关 channel，换新 channel 继续
+                        backlog[name] = None
+                        try:
+                            channel = broker_conn.channel()
+                        except Exception:
+                            break
+        except Exception:
+            broker_ok = False
+        if broker_ok:
+            try:
+                ping = celery.control.inspect(timeout=1.5).ping()
+                if ping:
+                    for name in sorted(ping):
+                        workers.append({"name": name, "ok": True})
+            except Exception:
+                pass
+        runtime['broker_ok'] = broker_ok
+        runtime['workers'] = workers
+        runtime['queues'] = backlog
+
+        # 调度器活动：监控任务 + 计划任务的运行/错误计数与最近活动
+        scheduler_info = {}
+        try:
+            scheduler_info['monitor_running'] = conn('scheduler').count_documents(
+                {"status": {"$ne": "stop"}})
+            scheduler_info['dispatch_errors'] = conn('scheduler').count_documents(
+                {"dispatch_error": {"$nin": [None, ""]}})
+            last = conn('scheduler').find_one(
+                {"last_run_time": {"$gt": 0}}, sort=[('last_run_time', -1)])
+            scheduler_info['last_run_date'] = (last or {}).get('last_run_date') or ""
+            scheduler_info['schedule_running'] = conn('task_schedule').count_documents(
+                {"status": "scheduled"})
+        except Exception:
+            pass
+        runtime['scheduler'] = scheduler_info
+
+        # 近期任务健康（复用 dashboard 的口径）+ 最近失败任务名单
+        try:
+            runtime['health'] = collect_health()
+        except Exception:
+            runtime['health'] = {}
+        try:
+            failed = []
+            for item in conn('task').find(
+                    {"status": "error"},
+                    {"name": 1, "target": 1, "end_time": 1, "stop_reason": 1}) \
+                    .sort('_id', -1).limit(5):
+                failed.append({
+                    "name": item.get('name'),
+                    "target": item.get('target'),
+                    "end_time": item.get('end_time'),
+                    "reason": (item.get('stop_reason') or '')[:200],
+                })
+            runtime['recent_errors'] = failed
+        except Exception:
+            runtime['recent_errors'] = []
+
+        return {"code": 200, "message": "success", "data": runtime}

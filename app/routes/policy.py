@@ -91,6 +91,7 @@ add_policy_fields = ns.model('addPolicy', {
         "site_config": fields.Nested(site_config_fields),
         "file_leak": fields.Boolean(description="文件泄漏", default=False),
         "npoc_service_detection": fields.Boolean(description="服务识别（纯python实现）", default=False),
+        "poc_scan": fields.Boolean(description="POC 扫描（nuclei 模板库）", default=False),
         "scope_config": fields.Nested(scope_config_fields)
     }, required=True)
                             )
@@ -140,6 +141,7 @@ class AddARLPolicy(ARLResource):
 
         file_leak = fields.boolean(policy.pop("file_leak", False))
         npoc_service_detection = fields.boolean(policy.pop("npoc_service_detection", False))
+        poc_scan = fields.boolean(policy.pop("poc_scan", False))
         desc = args.pop("desc", "")
 
         # 只要获得关联资产组的配置
@@ -154,6 +156,7 @@ class AddARLPolicy(ARLResource):
                 "site_config": site_config,
                 "file_leak": file_leak,
                 "npoc_service_detection": npoc_service_detection,
+                "poc_scan": poc_scan,
                 "scope_config": scope_config
             },
             "desc": desc,

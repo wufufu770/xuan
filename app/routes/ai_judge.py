@@ -2,11 +2,11 @@
 import os
 import time
 
-import yaml
 from flask_restx import fields, Namespace
 
 from app.config import Config, basedir
 from app.utils import get_logger, auth
+from app.utils.yamlconf import locked_update
 from . import ARLResource
 
 ns = Namespace('ai', description="AI 资产研判")
@@ -25,19 +25,6 @@ def _mask(value):
     if len(value) <= 8:
         return "****"
     return value[:4] + "****" + value[-4:]
-
-
-def _load_config():
-    with open(CONFIG_PATH) as f:
-        return yaml.load(f, Loader=yaml.SafeLoader) or {}
-
-
-def _save_config(data):
-    tmp_path = CONFIG_PATH + ".tmp"
-    with open(tmp_path, "w") as f:
-        yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False,
-                       default_flow_style=False)
-    os.replace(tmp_path, CONFIG_PATH)
 
 
 def build_data(data, message="success"):
@@ -128,11 +115,6 @@ class AIConfig(ARLResource):
         保存供应商（新增或更新，并设为启用中）
         """
         args = self.parse_args(self.save_model)
-        data = _load_config()
-        ai_conf = data.setdefault("AI", {})
-
-        providers = [p for p in (ai_conf.get("PROVIDERS") or []) if isinstance(p, dict)]
-        pid = str(args.get("id") or "").strip()
         fmt = str(args.get("format") or "openai").strip().lower()
         base_url = str(args.get("base_url") or "").strip().rstrip("/")
         model = str(args.get("model") or "").strip()
@@ -144,34 +126,38 @@ class AIConfig(ARLResource):
         if not base_url or not model:
             return build_data({"ok": False, "message": "base_url 与 model 必填"}, "参数错误")
 
-        target = next((p for p in providers if str(p.get("id") or "") == pid), None) if pid else None
-        if target is None:
-            pid = _new_provider_id()
-            target = {"id": pid}
-            providers.append(target)
+        with locked_update(CONFIG_PATH) as data:
+            ai_conf = data.setdefault("AI", {})
+            providers = [p for p in (ai_conf.get("PROVIDERS") or []) if isinstance(p, dict)]
+            pid = str(args.get("id") or "").strip()
 
-        target.update({
-            "id": pid,
-            "name": name or ("Anthropic" if fmt == "anthropic" else "OpenAI 兼容"),
-            "format": fmt,
-            "base_url": base_url,
-            "model": model,
-        })
-        if api_key:
-            target["api_key"] = api_key
-        elif "api_key" not in target:
-            # 新建供应商未填 Key 时继承旧单配置的 Key（迁移场景）
-            legacy_key = str(ai_conf.get("API_KEY") or "").strip()
-            if legacy_key:
-                target["api_key"] = legacy_key
+            target = next((p for p in providers if str(p.get("id") or "") == pid), None) if pid else None
+            if target is None:
+                pid = _new_provider_id()
+                target = {"id": pid}
+                providers.append(target)
 
-        ai_conf["PROVIDERS"] = providers
-        ai_conf["ACTIVE_ID"] = pid
-        ai_conf["ENABLE"] = True
-        Config.AI_ENABLE = True
-        _sync_provider_config(data)
+            target.update({
+                "id": pid,
+                "name": name or ("Anthropic" if fmt == "anthropic" else "OpenAI 兼容"),
+                "format": fmt,
+                "base_url": base_url,
+                "model": model,
+            })
+            if api_key:
+                target["api_key"] = api_key
+            elif "api_key" not in target:
+                # 新建供应商未填 Key 时继承旧单配置的 Key（迁移场景）
+                legacy_key = str(ai_conf.get("API_KEY") or "").strip()
+                if legacy_key:
+                    target["api_key"] = legacy_key
 
-        _save_config(data)
+            ai_conf["PROVIDERS"] = providers
+            ai_conf["ACTIVE_ID"] = pid
+            ai_conf["ENABLE"] = True
+            Config.AI_ENABLE = True
+            _sync_provider_config(data)
+
         logger.info("AI provider saved: {} ({})".format(pid, fmt))
         return build_data(_ai_config_view(), "保存成功，已启用该供应商")
 
@@ -191,22 +177,22 @@ class AIProviderDelete(ARLResource):
         """
         args = self.parse_args(self.delete_model)
         pid = str(args.get("id") or "").strip()
-        data = _load_config()
-        ai_conf = data.setdefault("AI", {})
-        providers = [p for p in (ai_conf.get("PROVIDERS") or []) if isinstance(p, dict)]
-        remain = [p for p in providers if str(p.get("id") or "") != pid]
 
-        if len(remain) == len(providers):
-            return build_data({"ok": False, "message": "供应商不存在"}, "删除失败")
+        with locked_update(CONFIG_PATH) as data:
+            ai_conf = data.setdefault("AI", {})
+            providers = [p for p in (ai_conf.get("PROVIDERS") or []) if isinstance(p, dict)]
+            remain = [p for p in providers if str(p.get("id") or "") != pid]
 
-        ai_conf["PROVIDERS"] = remain
-        if str(ai_conf.get("ACTIVE_ID") or "") == pid:
-            ai_conf["ACTIVE_ID"] = str(remain[0]["id"]) if remain else ""
-        Config.AI_PROVIDERS = remain
-        Config.AI_ACTIVE_ID = str(ai_conf.get("ACTIVE_ID") or "")
-        _sync_provider_config(data)
+            if len(remain) == len(providers):
+                return build_data({"ok": False, "message": "供应商不存在"}, "删除失败")
 
-        _save_config(data)
+            ai_conf["PROVIDERS"] = remain
+            if str(ai_conf.get("ACTIVE_ID") or "") == pid:
+                ai_conf["ACTIVE_ID"] = str(remain[0]["id"]) if remain else ""
+            Config.AI_PROVIDERS = remain
+            Config.AI_ACTIVE_ID = str(ai_conf.get("ACTIVE_ID") or "")
+            _sync_provider_config(data)
+
         logger.info("AI provider deleted: {}".format(pid))
         return build_data(_ai_config_view(), "删除成功")
 
@@ -226,16 +212,17 @@ class AIProviderActivate(ARLResource):
         """
         args = self.parse_args(self.activate_model)
         pid = str(args.get("id") or "").strip()
-        data = _load_config()
-        ai_conf = data.setdefault("AI", {})
-        providers = [p for p in (ai_conf.get("PROVIDERS") or []) if isinstance(p, dict)]
-        if not any(str(p.get("id") or "") == pid for p in providers):
-            return build_data({"ok": False, "message": "供应商不存在"}, "切换失败")
 
-        ai_conf["ACTIVE_ID"] = pid
-        Config.AI_ACTIVE_ID = pid
-        _sync_provider_config(data)
-        _save_config(data)
+        with locked_update(CONFIG_PATH) as data:
+            ai_conf = data.setdefault("AI", {})
+            providers = [p for p in (ai_conf.get("PROVIDERS") or []) if isinstance(p, dict)]
+            if not any(str(p.get("id") or "") == pid for p in providers):
+                return build_data({"ok": False, "message": "供应商不存在"}, "切换失败")
+
+            ai_conf["ACTIVE_ID"] = pid
+            Config.AI_ACTIVE_ID = pid
+            _sync_provider_config(data)
+
         return build_data(_ai_config_view(), "已切换启用供应商")
 
 

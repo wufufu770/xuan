@@ -100,6 +100,7 @@ add_task_fields = ns.model('AddTask', {
     "js_deep": fields.Boolean(example=False, default=False, description="JS 深度分析"),
     "framework_probe": fields.Boolean(example=False, default=False, description="框架驱动目录探测"),
     "ai_judge": fields.Boolean(example=False, default=False, description="AI 资产研判"),
+    "poc_scan": fields.Boolean(example=False, default=False, description="POC 扫描（nuclei 模板库）"),
     "port_custom": fields.String(description="自定义扫描端口", example="80,443"),
     "shadow_asset": fields.Boolean(example=False, default=False, description="影子资产识别"),
 })
@@ -288,6 +289,9 @@ class ARLTask(ARLResource):
         args = self.parser.parse_args()
         keyword = str(args.pop('query', '') or '').strip()
         base_query = {"archived": {"$ne": True}}
+        # 运行中的任务 status 存的是当前阶段名，没有固定值，只能用排除法筛选
+        if str(args.pop('status', '') or '').strip() == 'running':
+            base_query['status'] = {"$nin": [TaskStatus.WAITING, TaskStatus.DONE, TaskStatus.STOP, TaskStatus.ERROR]}
         if keyword:
             base_query['$or'] = [
                 {'name': {'$regex': re.escape(keyword), '$options': 'i'}},

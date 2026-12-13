@@ -40,7 +40,7 @@ PHASE_STAGES = {
         "file_leak", "wayback_backtrack", "bing_deep",
         "js_deep", "framework_probe", "shadow_tag", "ai_judge",
     ],
-    "post_finalize": ["npoc_service_detection", "findvhost", "common_run"],
+    "post_finalize": ["poc_scan", "npoc_service_detection", "findvhost", "common_run"],
 }
 
 # 选项键 -> 控制的阶段列表
@@ -60,6 +60,7 @@ OPTION_STAGE_MAP = {
     "web_info_hunter": ["web_info_hunter", "wih_domain_update"],
     "file_leak": ["file_leak"],
     "npoc_service_detection": ["npoc_service_detection"],
+    "poc_scan": ["poc_scan"],
 }
 
 

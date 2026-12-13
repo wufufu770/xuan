@@ -8,7 +8,7 @@ import ipaddress
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import urlparse
+from urllib.parse import urlsplit, urlunsplit, urlparse
 from collections import Counter
 import dns.exception
 import dns.resolver
@@ -5679,6 +5679,55 @@ class DomainTask(CommonTask):
     def finalize_post_processing(self):
         if self.task_is_terminal():
             return {"finalized": False}
+
+        # post_finalize 作为独立 celery 相位运行时是全新实例，必须先从库里
+        # 恢复站点/域名/IP 证据，否则 poc_scan 的 site_list 恒为空。
+        self.hydrate_from_storage()
+
+        if self.stop_if_terminal("poc_scan"):
+            return {"finalized": False}
+
+        if self.options.get("poc_scan"):
+            from app.services import poc_library
+
+            def _normalize_target(url):
+                # 探活记录带默认端口和根路径斜杠（http://h:80/），
+                # 与站点表里的 http://h 去不了重
+                parts = urlsplit(url)
+                try:
+                    port = parts.port
+                except ValueError:
+                    port = None
+                if port and ((parts.scheme == "http" and port == 80)
+                             or (parts.scheme == "https" and port == 443)):
+                    parts = parts._replace(netloc=parts.hostname or "")
+                if parts.path == "/":
+                    parts = parts._replace(path="")
+                return urlunsplit(parts)
+
+            def _poc_scan_stage():
+                # site_list 是本任务新入库的站点；老站点重复任务时不会重新入库，
+                # 所以把本轮探活记录（每轮刷新）也并进来，保证重复任务同样覆盖。
+                raw_targets = [str(site).strip() for site in (self.site_list or []) if str(site).strip()]
+                raw_targets.extend(
+                    str(url).strip() for url in (self.asset_seed_alive_sites or []) if str(url).strip())
+                targets = list(dict.fromkeys(
+                    _normalize_target(url) for url in raw_targets if url))
+
+                findings, meta = poc_library.run_scan(targets)
+                hits = poc_library.save_hits(
+                    self.task_id,
+                    str(self.options.get("related_scope_id") or ""),
+                    findings)
+                meta["hits"] = hits
+                return meta
+
+            self.run_stage(
+                "poc_scan",
+                _poc_scan_stage,
+                input_count=len(self.site_list or []) + len(self.asset_seed_alive_sites or []),
+                continue_on_error=True,
+            )
 
         # Host collision consumes the complete domain/IP evidence set, so it
         # must run after optional directory post-processing has ended.

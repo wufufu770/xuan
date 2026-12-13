@@ -67,6 +67,7 @@ def _normalize_policy_payload(policy):
         "file_leak": fields.boolean(policy.pop("file_leak", False)),
         "npoc_service_detection": fields.boolean(
             policy.pop("npoc_service_detection", False)),
+        "poc_scan": fields.boolean(policy.pop("poc_scan", False)),
         "scope_config": scope_config,
     }
     if policy:

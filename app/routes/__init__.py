@@ -570,3 +570,4 @@ from .agent import ns as agent_ns
 from .mcp_server import ns as mcp_ns
 from .notify_config import ns as notify_config_ns
 from .plugin_update import ns as plugin_update_ns
+from .poc import ns as poc_ns

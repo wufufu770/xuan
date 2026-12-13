@@ -22,6 +22,8 @@ class Config(object):
     TMP_PATH = os.path.join(basedir, 'tmp')
     if not os.path.exists(TMP_PATH):
         os.mkdir(TMP_PATH)
+    # nuclei 模板 POC 库（模板 YAML 落盘 + Mongo 索引），落在仓库根 data/ 下，可用 config.yaml POC.LIBRARY_DIR 覆盖
+    POC_LIBRARY_DIR = os.path.normpath(os.path.join(basedir, os.pardir, 'data', 'poc_library'))
     MASSDNS_BIN = os.path.join(basedir, 'tools/massdns')
     ALTERX_BIN = "/usr/local/bin/alterx"
     PUREDNS_BIN = "/usr/local/bin/puredns"
@@ -654,6 +656,11 @@ try:
     if y.get("REPORT"):
         if y["REPORT"].get("ROOT"):
             Config.REPORT_ROOT = str(y["REPORT"]["ROOT"])
+
+    # *** POC 库配置 ***
+    if y.get("POC"):
+        if y["POC"].get("LIBRARY_DIR"):
+            Config.POC_LIBRARY_DIR = str(y["POC"]["LIBRARY_DIR"])
 
     # *** TOP 10 端口设置 ***
     if y["ARL"].get("PORT_TOP_10"):

@@ -127,6 +127,7 @@ api.add_namespace(routes.agent_ns)
 api.add_namespace(routes.mcp_ns)
 api.add_namespace(routes.integration_ns)
 api.add_namespace(routes.plugin_update_ns)
+api.add_namespace(routes.poc_ns)
 
 
 arl_update()
