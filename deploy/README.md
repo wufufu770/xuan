@@ -6,9 +6,12 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| `docker-compose.yml` | 统一 Docker 模式（推荐）：nginx + web + worker + scheduler + mongodb + rabbitmq |
+| `docker-compose.yml` | 统一 Docker 模式（推荐）：nginx + web + worker + scheduler + mongodb + rabbitmq + dnsproxy |
 | `docker-compose.infrastructure.yml` | systemd 模式：仅 MongoDB + RabbitMQ（arl-infra.service） |
 | `Dockerfile.nginx` | 前端多阶段构建镜像（服务器无需 Node） |
+| `Dockerfile.dnsproxy` | 栈内 DoH 解析器镜像（绕开 NAT 网关 fake-ip 劫持，见下文） |
+| `fetch-dnsproxy.sh` | 下载 dnsproxy 二进制到 tools/（构建 dnsproxy 镜像前先执行） |
+| `resolvers_local.txt` | 扫描器解析器列表（指向栈内 dnsproxy 静态 IP），挂载进 worker |
 | `nginx.conf` | 容器 nginx 站点配置（托管新前端 + 反代 API） |
 | `nginx-systemd.conf` | systemd 模式宿主 nginx 站点配置 |
 | `install.sh` | systemd 模式安装/升级脚本 |
@@ -19,6 +22,25 @@
 | `dev-config.yaml` | 开发栈应用配置（含 config.yaml 挂载） |
 | `dev-credentials.env` | 开发栈凭据（不入 git） |
 | | |
+
+## DNS：栈内 dnsproxy（fake-ip 劫持环境必读）
+
+当前虚拟机走 NAT，网关（192.168.41.2）会把**所有明文 UDP 53 应答改写成
+fake-ip（198.18.0.0/16）**——即使直连 223.5.5.5 等公共解析器也拿不到真实 IP，
+并且任何随机子域都能"解析成功"，触发泛解析误判。对策：
+
+- compose 栈内置 `dnsproxy` 容器（静态 IP `172.31.0.53`），用 DoH(443/TLS)
+  转发 AliDNS/doh.pub，网关改不了 TLS 内的应答；二进制不进 git，
+  构建前先 `bash deploy/fetch-dnsproxy.sh`（下载到 `tools/dnsproxy-linux-amd64`）。
+- web/worker/scheduler 通过 `dns: [172.31.0.53]` 走栈内解析；
+  应用内 dnspython（get_ip 等）随 /etc/resolv.conf 自动受益。
+- puredns/dnsx/massdns 直连解析器 IP，不走 resolv.conf，因此
+  config.yaml 里 `PUREDNS_RESOLVERS / PUREDNS_TRUSTED_RESOLVERS /
+  DNSX_RESOLVERS` 指到挂载的 `resolvers_local.txt`（内容 172.31.0.53）。
+- 两个 compose 文件共用 172.31.0.0/16 网段：与 5003/6100-6102 端口冲突一样，
+  生产栈和 dev 栈不可同时启动。
+- 宿主机系统级 DNS 未改动（需要 sudo）；在宿主机上手工验证用 DoH：
+  `curl 'https://223.5.5.5/resolve?name=example.com&type=A'`。
 
 ## 统一 Docker 模式（推荐）
 
@@ -31,10 +53,13 @@ vim deploy/credentials.env        # 填入真实值，chmod 600
 cp app/config.yaml.template deploy/config.yaml
 vim deploy/config.yaml            # 至少填好 MongoDB / RabbitMQ / ARL_API_KEY
 
-# 3. 构建并启动（--env-file 必须带，${VAR} 插值依赖它）
+# 3. 栈内 DoH 解析器二进制（fake-ip 环境必读，见「DNS：栈内 dnsproxy」）
+bash deploy/fetch-dnsproxy.sh   # 下载到 tools/dnsproxy-linux-amd64
+
+# 4. 构建并启动（--env-file 必须带，${VAR} 插值依赖它）
 docker compose -f deploy/docker-compose.yml --env-file deploy/credentials.env up -d --build
 
-# 4. 首次启动 mongo-init.js 会按凭据建库建号，管理员账号随 seed 流程创建
+# 5. 首次启动 mongo-init.js 会按凭据建库建号，管理员账号随 seed 流程创建
 ```
 
 - 入口 `http://<host>:5003`，前端为新的 React SPA，API 反代到 web 容器。

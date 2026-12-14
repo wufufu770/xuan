@@ -1,0 +1,15 @@
+# 栈内 DoH 解析器：绕开 NAT 网关的 fake-ip DNS 劫持（明文 UDP 53 出站一律被
+# 改写成 198.18.0.0/16 假地址）。dnsproxy 在容器内监听 53，把查询经
+# DoH(443/TLS) 转发给 AliDNS/doh.pub，网关无法改写 TLS 内的应答。
+# 二进制不进 git：构建前先执行 deploy/fetch-dnsproxy.sh 下载到 tools/ 下。
+FROM nginx:1.27-alpine
+
+COPY tools/dnsproxy-linux-amd64 /usr/local/bin/dnsproxy
+RUN chmod +x /usr/local/bin/dnsproxy
+
+# -l 0.0.0.0 -p 53：UDP+TCP 同端口监听；massdns/puredns 只发 UDP，dnspython 默认 UDP
+ENTRYPOINT ["/usr/local/bin/dnsproxy", \
+    "-l", "0.0.0.0", "-p", "53", \
+    "-u", "https://dns.alidns.com/dns-query", \
+    "-u", "https://doh.pub/dns-query", \
+    "-cache", "-cache-min-ttl", "30"]

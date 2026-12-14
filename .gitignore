@@ -21,5 +21,6 @@ logs/
 *.pyc
 __pycache__/
 tools/chrome-for-testing/
+tools/dnsproxy-linux-amd64
 .venv/
 venv/

@@ -3,12 +3,40 @@
 # 注意：compose 里 ${VAR} 只认 --env-file / 命令行环境，env_file: 只进容器。
 # 必须这样启动：
 #   docker compose -f deploy/docker-compose.yml --env-file deploy/credentials.env up -d --build
+#
+# DNS：本机 NAT 网关会把明文 UDP 53 应答改写成 fake-ip（198.18.0.0/16），
+# 所有应用的 DNS 一律走栈内 dnsproxy 容器（DoH 出站，见 Dockerfile.dnsproxy）。
+# 扫描器（puredns/dnsx/massdns）用挂载的 resolvers_local.txt 指向 172.31.0.53。
 name: arl
 
 services:
+  dnsproxy:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.dnsproxy
+    image: arl/dnsproxy:latest
+    container_name: arl_dnsproxy
+    restart: unless-stopped
+    networks:
+      arl-net:
+        ipv4_address: 172.31.0.53
+    healthcheck:
+      test: ["CMD-SHELL", "nslookup -timeout=5 szlcsc.com 127.0.0.1 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   mongodb:
     image: mongo:7.0.24
     container_name: arl_mongodb
+    networks:
+      - arl-net
     restart: unless-stopped
     environment:
       MONGO_INITDB_DATABASE: arl
@@ -36,6 +64,8 @@ services:
   rabbitmq:
     image: rabbitmq:3.12-management-alpine
     container_name: arl_rabbitmq
+    networks:
+      - arl-net
     restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
@@ -61,11 +91,15 @@ services:
       dockerfile: Dockerfile
     image: arl/app:latest
     container_name: arl_web
+    networks:
+      - arl-net
     restart: unless-stopped
     environment:
       ROLE: web
     env_file:
       - credentials.env
+    dns:
+      - 172.31.0.53
     ports:
       # 会话窗口 noVNC 直连端口，前端 iframe 按主机名直连
       - "6100-6102:6100-6102"
@@ -98,6 +132,8 @@ services:
       dockerfile: Dockerfile
     image: arl/app:latest
     container_name: arl_worker
+    networks:
+      - arl-net
     restart: unless-stopped
     environment:
       ROLE: worker
@@ -106,8 +142,11 @@ services:
       ARL_CONCURRENCY: "${ARL_CONCURRENCY:-4}"
     env_file:
       - credentials.env
+    dns:
+      - 172.31.0.53
     volumes:
       - ./config.yaml:/opt/ARL/app/config.yaml
+      - ./resolvers_local.txt:/opt/ARL/app/dicts/resolvers_local.txt:ro
       - arl_logs:/opt/ARL/logs
       - arl_poc_library:/opt/ARL/data/poc_library
     depends_on:
@@ -127,11 +166,15 @@ services:
       dockerfile: Dockerfile
     image: arl/app:latest
     container_name: arl_scheduler
+    networks:
+      - arl-net
     restart: unless-stopped
     environment:
       ROLE: scheduler
     env_file:
       - credentials.env
+    dns:
+      - 172.31.0.53
     volumes:
       - ./config.yaml:/opt/ARL/app/config.yaml
       - arl_logs:/opt/ARL/logs
@@ -153,6 +196,8 @@ services:
       dockerfile: deploy/Dockerfile.nginx
     image: arl/frontend:latest
     container_name: arl_nginx
+    networks:
+      - arl-net
     restart: unless-stopped
     ports:
       - "5003:5003"
@@ -170,3 +215,13 @@ volumes:
   arl_logs:
   arl_session_pool:
   arl_poc_library:
+
+networks:
+  # 固定网段是为了 dnsproxy 的静态 IP（172.31.0.53）能被 dns: 与解析器文件引用。
+  # 与 dev 栈共用 172.31.0.0/16：两套栈同时启动会冲突，二选一。
+  arl-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.31.0.0/16
+          gateway: 172.31.0.1

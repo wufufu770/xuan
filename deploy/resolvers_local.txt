@@ -1,0 +1,5 @@
+# 栈内 dnsproxy 容器（compose 里固定 IP）的地址。
+# 用途：puredns/dnsx/massdns 的解析器列表（yaml 键 PUREDNS_RESOLVERS 等
+# 指到挂载进容器的本文件），以及排查 DNS 时直接引用。
+# 注意：明文 UDP 53 出站会被 NAT 网关 fake-ip 劫持，任何公共解析器 IP 都不能用。
+172.31.0.53
