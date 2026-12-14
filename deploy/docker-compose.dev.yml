@@ -85,6 +85,8 @@ services:
       - arl_dev_logs:/opt/ARL/logs
       - arl_dev_session_pool:/opt/ARL/data/session_pool
       - arl_dev_poc_library:/opt/ARL/data/poc_library
+      # 截图共享卷：worker 写（CDP 截图），web 读（/image/ 路由出图）
+      - arl_dev_screenshots:/opt/ARL/app/tmp_screenshot
     depends_on:
       mongodb:
         condition: service_healthy
@@ -118,6 +120,8 @@ services:
       - ./resolvers_local.txt:/opt/ARL/app/dicts/resolvers_local.txt:ro
       - arl_dev_logs:/opt/ARL/logs
       - arl_dev_poc_library:/opt/ARL/data/poc_library
+      # 截图共享卷：worker 写，web 读
+      - arl_dev_screenshots:/opt/ARL/app/tmp_screenshot
     depends_on:
       mongodb:
         condition: service_healthy
@@ -169,6 +173,7 @@ volumes:
   arl_dev_logs:
   arl_dev_session_pool:
   arl_dev_poc_library:
+  arl_dev_screenshots:
 
 networks:
   # 固定网段：dnsproxy 静态 IP 172.31.0.53 被各服务 dns: 与解析器文件引用
