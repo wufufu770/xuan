@@ -7,9 +7,12 @@ FROM nginx:1.27-alpine
 COPY tools/dnsproxy-linux-amd64 /usr/local/bin/dnsproxy
 RUN chmod +x /usr/local/bin/dnsproxy
 
+# 上游必须用 IP 形式的 URL（AliDNS 证书自带 IP SAN）：若写域名，dnsproxy 需先
+# 走明文 53 bootstrap 解析域名，那条路正被网关劫持，会拿到 IPv6/假地址导致
+# "network is unreachable / server misbehaving"，整个解析链瘫痪。
 # -l 0.0.0.0 -p 53：UDP+TCP 同端口监听；massdns/puredns 只发 UDP，dnspython 默认 UDP
 ENTRYPOINT ["/usr/local/bin/dnsproxy", \
     "-l", "0.0.0.0", "-p", "53", \
-    "-u", "https://dns.alidns.com/dns-query", \
-    "-u", "https://doh.pub/dns-query", \
+    "-u", "https://223.5.5.5/dns-query", \
+    "-u", "https://223.6.6.6/dns-query", \
     "-cache", "-cache-min-ttl", "30"]
