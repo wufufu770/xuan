@@ -207,6 +207,18 @@ export function TaskCreate({ open, onOpenChange }: { open: boolean; onOpenChange
 
   const targets = splitTargets(target);
 
+  // 自定义开关模式同样标注被门控的阶段（策略模式用 policyPreview.gated）
+  const customGated = React.useMemo(() => {
+    const states = stageStatesFrom(options);
+    return STAGES
+      .filter((item) => {
+        if (!item.option || states[item.stage] !== "enabled") return false;
+        const cap = capabilityOf(caps.data, item.option);
+        return cap && !cap.ok;
+      })
+      .map((item) => item.name);
+  }, [options, caps.data]);
+
   function submit(event: React.FormEvent) {
     event.preventDefault();
     if (create.loading) return;
@@ -381,7 +393,10 @@ export function TaskCreate({ open, onOpenChange }: { open: boolean; onOpenChange
         </div>
 
         <aside className="tc__side">
-          <StagePreview states={mode === "policy" ? policyPreview.states : stageStatesFrom(options)} />
+          <StagePreview
+            states={mode === "policy" ? policyPreview.states : stageStatesFrom(options)}
+            gatedStages={mode === "policy" ? policyPreview.gated : customGated}
+          />
         </aside>
       </form>
     </Drawer>

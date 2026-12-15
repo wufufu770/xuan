@@ -1,6 +1,8 @@
 import re
 from urllib.parse import urlparse
 
+from pymongo.errors import DuplicateKeyError
+
 from app import utils
 from app.config import Config
 
@@ -139,9 +141,12 @@ def _save_path_records(task_id, base_domain, path_records, now):
         return 0
 
     conn = utils.conn_db("fileleak")
+    # 跨扫描器查重：file_leak(ffuf)/framework_probe 与本阶段同写 fileleak
+    # （task_id+url 唯一索引）。只查自己 scanner 会撞 E11000 使 insert_many
+    # 整批失败，因此查全量并在插入时逐条兜底。
     existing = set()
     for item in conn.find(
-        {"task_id": task_id, "scanner": "wayback"},
+        {"task_id": task_id},
         {"_id": 0, "url": 1},
     ):
         if item.get("url"):
@@ -170,9 +175,15 @@ def _save_path_records(task_id, base_domain, path_records, now):
             "update_date": now,
         })
 
-    if operations:
-        conn.insert_many(operations)
-    return len(operations)
+    saved = 0
+    # 与其它扫描器并发写同一集合仍可能撞唯一索引：逐条插入 + 忽略重复
+    for doc in operations:
+        try:
+            conn.insert_one(doc)
+            saved += 1
+        except DuplicateKeyError:
+            pass
+    return saved
 
 
 def _save_host_history(task_id, base_domain, host_history, now):

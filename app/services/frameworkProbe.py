@@ -3,6 +3,8 @@ import os
 import concurrent.futures
 from urllib.parse import urljoin, urlparse
 
+from pymongo.errors import DuplicateKeyError
+
 from app import utils
 from app.config import Config, basedir
 
@@ -151,17 +153,30 @@ def save_probe_hits(task_id, hits):
         return 0
 
     conn = utils.conn_db("fileleak")
-    existing = {
-        item.get("url")
-        for item in conn.find(
-            {"task_id": task_id, "scanner": "framework_probe"},
-            {"_id": 0, "url": 1})
-        if item.get("url")
-    }
+    # 跨扫描器查重：file_leak(ffuf) 与本阶段同写 fileleak（task_id+url
+    # 唯一索引）。已存在记录只补框架标签，不改归属（scanner/source）；
+    # 原实现只查自己 scanner 的记录，ffuf 复活后 insert_many 整批撞
+    # E11000 导致阶段 error。
+    existing = {}
+    for item in conn.find(
+            {"task_id": task_id},
+            {"_id": 0, "url": 1, "scanner": 1}):
+        if item.get("url"):
+            existing[item["url"]] = item.get("scanner")
     now = utils.curr_date()
     docs = []
+    supplemented = 0
     for hit in hits:
-        if hit["url"] in existing:
+        owner = existing.get(hit["url"])
+        if owner is not None:
+            if owner != "framework_probe" and hit.get("frameworks"):
+                conn.update_one(
+                    {"task_id": task_id, "url": hit["url"],
+                     "scanner": {"$ne": "framework_probe"}},
+                    {"$addToSet": {"sources": "framework_probe"},
+                     "$set": {"frameworks": hit["frameworks"],
+                              "update_date": now}})
+                supplemented += 1
             continue
         docs.append({
             "task_id": task_id,
@@ -179,6 +194,16 @@ def save_probe_hits(task_id, hits):
             "save_date": now,
             "update_date": now,
         })
-    if docs:
-        conn.insert_many(docs)
-    return len(docs)
+    saved = 0
+    # 与其它扫描器并发写同一集合仍可能撞唯一索引：逐条插入 + 忽略重复，
+    # 一条重复不再拖垮整批（原 insert_many 一撞全抛）
+    for doc in docs:
+        try:
+            conn.insert_one(doc)
+            saved += 1
+        except DuplicateKeyError:
+            pass
+    if supplemented:
+        logger.info("framework probe supplemented frameworks onto {} existing "
+                    "fileleak docs task:{}".format(supplemented, task_id))
+    return saved

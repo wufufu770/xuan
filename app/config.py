@@ -160,7 +160,10 @@ class Config(object):
     FINGERPRINT_ENGINE = "observer_ward"
     # 插件在线更新注册表索引（管理员配置的可信源，留空则关闭在线更新）
     PLUGIN_REGISTRY_URL = ""
-    OBSERVER_WARD_ENABLE = True
+    # observer_ward 上游（0x727）已解散、二进制不可得：默认关闭，
+    # 避免"开关开着但每轮任务都报 binary not found"的假警告。
+    # 指纹识别回退到内置 auto_tag 规则；拿到二进制后置 true 即恢复增强。
+    OBSERVER_WARD_ENABLE = False
     OBSERVER_WARD_BIN = "/usr/local/bin/observer_ward"
     OBSERVER_WARD_MODE = "http"
     OBSERVER_WARD_TIMEOUT = 8

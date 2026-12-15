@@ -2454,6 +2454,9 @@ class WebSiteFetch(object):
             summary.update({
                 "_stage_status": "partial",
                 "error": crawler_error,
+                # warning 供阶段列表直接展示：写人话摘要（如 katana timeout
+                # target:34 after 816.0s），别让 UI 只露出模糊的 katana_failed
+                "warning": str(crawler_error)[:160],
                 "error_count": 1,
                 "partial_reason": "katana_failed",
             })

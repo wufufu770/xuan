@@ -158,7 +158,7 @@ UNEXPOSED_BACKENDS = [
     {"id": "host_collision", "area": "assets", "note": "Host 碰撞候选管理（/api/host_collision/），建任务有开关但结果无处可看"},
     {"id": "github_task", "area": "monitoring",
      "note": "GitHub 关键字监控三件套（task/scheduler/monitor_result，/api/github*/），需 GITHUB_TOKEN，无页面无配置入口"},
-    {"id": "task_fofa", "area": "tasks", "note": "FOFA 任务查询（/api/task_fofa/），无页面"},
+    {"id": "task_fofa", "area": "tasks", "note": "FOFA 任务下发（/api/task_fofa/submit、/test），无查询页面"},
     {"id": "appdl", "area": "enterprise", "note": "APP 下载链接聚合（/api/appdl/），旧控制台 301 后无对应页"},
     {"id": "plugin_update", "area": "system", "note": "插件更新检查（/api/plugin_update/），无页面"},
 ]
@@ -196,10 +196,14 @@ def get_capabilities(force=False):
     """
     global _last_force
     now = time.time()
+    force_throttled = False
     if force and _cache["data"] and now - _last_force < _FORCE_MIN_INTERVAL:
         # 节流窗口内的 force 退化为普通读（下面命中缓存即返回）
         force = False
+        force_throttled = True
     if not force and _cache["data"] and now - _cache["at"] < _CACHE_TTL:
+        if force_throttled:
+            return dict(_cache["data"], force_throttled=True)
         return _cache["data"]
 
     with ThreadPoolExecutor(max_workers=8) as pool:
@@ -208,6 +212,7 @@ def get_capabilities(force=False):
         "capabilities": results,
         "unexposed_backends": UNEXPOSED_BACKENDS,
         "checked_at": int(now),
+        "force_throttled": False,
     }
     _cache["data"] = data
     _cache["at"] = now

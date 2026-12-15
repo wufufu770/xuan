@@ -1,5 +1,6 @@
 import os
 import re
+import shutil
 import bson
 from datetime import datetime
 from flask_restx import Resource, Api, reqparse, fields, Namespace
@@ -11,6 +12,7 @@ from app import utils
 from app.modules import TaskStatus, ErrorMsg, TaskSyncStatus, CeleryAction, TaskTag, TaskType
 from app.helpers import get_options_by_policy_id, submit_task_task, get_scope_by_scope_id, check_target_in_scope
 from app.helpers.task import get_task_data, restart_task
+from app.config import Config
 from app.services.taskStage import TASK_STAGE_DISPLAY_NAMES, stage_order
 
 ns = Namespace('task', description="资产发现任务信息")
@@ -748,6 +750,9 @@ class DeleteTask(ARLResource):
                 utils.conn_db('task_stage').delete_many({'task_id': task_id})
                 for name in TASK_DATA_COLLECTIONS:
                     utils.conn_db(name).delete_many({'task_id': task_id})
+                # 截图属运行时产物：随数据一并清理，避免 tmp_screenshot 只增不减
+                shutil.rmtree(os.path.join(Config.SCREENSHOT_DIR, task_id),
+                              ignore_errors=True)
                 changed_count = ret.deleted_count
                 delete_mode = "purged"
             else:
