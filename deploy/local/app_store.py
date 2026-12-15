@@ -5,7 +5,7 @@ Android 链路（全部实测可用）：
   名称搜索   GET https://sj.qq.com/search?q=<kw>（SSR 页含 appdetail/<pkg> 链接）
   详情+直链  GET https://a.app.qq.com/o/simple.jsp?pkgname=<pkg>（必须移动 UA）
              页面 JSON appDetail 含 developer/appName/versionName/apkUrl/apkUrl64/
-             fileSize/apkMd5；developer 与凤鸟公司名比对 = 防假冒核心校验
+             fileSize/apkMd5；developer 与风鸟公司名比对 = 防假冒核心校验
   APK 下载   apkUrl 302 -> 腾讯 CDN，application/vnd.android.package-archive
 
 iOS 链路：
@@ -17,10 +17,14 @@ iOS 链路：
 可信度：confirmed（开发商匹配）/ high（名称精确）/ suspected（名称包含）/ none。
 """
 import hashlib
+import ipaddress
 import json
 import os
 import re
+import socket
+import tempfile
 import time
+from urllib.parse import urlsplit
 
 import requests
 
@@ -60,8 +64,52 @@ def _throttle():
     _last_request[0] = time.time()
 
 
+def _assert_public_url(url):
+    """SSRF 防护：仅 http(s)，且域名解析到的 IP 必须全部为公网地址。
+
+    apkUrl 取自应用宝返回的外部响应体，属外部可控输入，不校验就会把
+    服务器变成内网 GET 探针（云元数据 169.254.169.254 等）。商店接口
+    本身是固定模板域名，校验只是顺手加固。注：解析与连接存在 DNS
+    rebind TOCTOU，商店域名为固定大厂 CDN，接受该残余风险。
+    """
+    parsed = urlsplit(str(url or ""))
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise RuntimeError("下载地址非法: {}".format(str(url)[:200]))
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        addrs = {sa[0] for _, _, _, _, sa in
+                 socket.getaddrinfo(parsed.hostname, port, type=socket.SOCK_STREAM)}
+    except socket.gaierror as exc:
+        raise RuntimeError("下载地址域名解析失败 {}: {}".format(parsed.hostname, exc))
+    for addr in addrs:
+        ip = ipaddress.ip_address(addr)
+        if (ip.is_private or ip.is_loopback or ip.is_link_local
+                or ip.is_reserved or ip.is_multicast or ip.is_unspecified):
+            raise RuntimeError(
+                "下载地址解析到内网/保留地址 {} -> {}".format(parsed.hostname, addr))
+
+
+def _apk_stream_get(url, headers):
+    """逐跳跟随 302（应用宝 apkUrl 会跳腾讯 CDN），每一跳都过 SSRF 校验。
+
+    requests 默认 allow_redirects=True 会在库内静默跟随重定向，
+    绕过调用侧的一切 URL 检查，因此必须手动逐跳校验。
+    """
+    for _ in range(6):
+        _assert_public_url(url)
+        resp = requests.get(url, headers=headers, timeout=(20, 120),
+                            stream=True, allow_redirects=False)
+        if resp.status_code in (301, 302, 303, 307, 308):
+            url = resp.headers.get("Location") or ""
+            resp.close()
+            continue
+        return resp
+    raise RuntimeError("APK 下载重定向次数过多")
+
+
 def _http_get(url, mobile=False, **kwargs):
     _throttle()
+    _assert_public_url(url)
     headers = kwargs.pop("headers", {})
     headers["User-Agent"] = UA_MOBILE if mobile else UA_DESKTOP
     return requests.get(url, headers=headers, timeout=REQUEST_TIMEOUT, **kwargs)
@@ -301,13 +349,20 @@ def download_apk(apk_url, dest_path, expected_md5="", max_mb=MAX_FILE_MB,
     MD5 优先取 URL 文件名内嵌的哈希（应用宝 CDN 命名即 <md5>.apk，
     对应所下载文件本身；接口的 apkMd5 字段只随 32 位包）。
     """
+    # 路径穿越兜底：dest_path 由 ent/pkg 名拼出，即便上游清洗遗漏
+    # （_safe_name 保留 "."，".." 可穿透一层）也不允许越出下载目录。
+    # 校验通过后重绑 dest_path = real_dest，后续 open/replace 全走已校验路径
+    base_dir = os.path.realpath(APK_DIR)
+    real_dest = os.path.realpath(os.path.abspath(dest_path))
+    if real_dest != base_dir and not real_dest.startswith(base_dir + os.sep):
+        raise RuntimeError("下载目标越出 APK 目录: {}".format(str(dest_path)[:200]))
+    dest_path = real_dest
+
     os.makedirs(os.path.dirname(dest_path), exist_ok=True)
-    tmp_path = dest_path + ".part"
     m = re.search(r"/([0-9a-fA-F]{32})\.apk", apk_url)
     verify_md5 = m.group(1).lower() if m else (expected_md5 or "").lower()
     _throttle()
-    resp = requests.get(apk_url, headers={"User-Agent": UA_MOBILE},
-                        timeout=(20, 120), stream=True)
+    resp = _apk_stream_get(apk_url, {"User-Agent": UA_MOBILE})
     if resp.status_code not in (200, 206):
         raise RuntimeError("APK 下载 HTTP {}".format(resp.status_code))
 
@@ -316,9 +371,12 @@ def download_apk(apk_url, dest_path, expected_md5="", max_mb=MAX_FILE_MB,
         raise RuntimeError("APK 超过大小上限 {}MB（实际 {:.0f}MB）".format(
             max_mb, total / 1048576.0))
 
+    # 临时文件由 mkstemp 在 APK_DIR（base_dir）内生成：临时路径零用户派生，
+    # 与 dest 同一子树，os.replace 原子落盘
+    fd, tmp_path = tempfile.mkstemp(suffix=".part", dir=base_dir)
     md5 = hashlib.md5()
     done = 0
-    with open(tmp_path, "wb") as f:
+    with os.fdopen(fd, "wb") as f:
         for chunk in resp.iter_content(chunk_size=262144):
             if not chunk:
                 continue
@@ -334,9 +392,11 @@ def download_apk(apk_url, dest_path, expected_md5="", max_mb=MAX_FILE_MB,
                     on_progress(done, total)
                 except Exception:
                     pass
-    os.replace(tmp_path, dest_path)
-
     digest = md5.hexdigest()
+    # MD5 校验必须在落盘（os.replace）之前：不匹配即删除临时文件，
+    # 避免坏文件残留在目标路径被当作有效下载
     if verify_md5 and verify_md5 != digest:
+        os.remove(tmp_path)
         raise RuntimeError("MD5 校验失败：期望 {} 实际 {}".format(verify_md5, digest))
-    return {"size": done, "md5": digest}
+    os.replace(tmp_path, dest_path)
+    return {"size": done, "md5": digest, "md5_verified": bool(verify_md5)}
