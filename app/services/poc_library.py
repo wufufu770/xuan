@@ -17,6 +17,7 @@ import subprocess
 
 import yaml
 from bson.objectid import ObjectId
+from pymongo.errors import BulkWriteError, DuplicateKeyError
 
 from app import utils
 from app.config import Config
@@ -127,7 +128,15 @@ def import_template(content, filename=None, source="manual"):
         "enabled": True,
         "create_date": utils.curr_date(),
     })
-    return str(conn.insert_one(update).inserted_id), fields["template_id"], True
+    try:
+        return str(conn.insert_one(update).inserted_id), fields["template_id"], True
+    except DuplicateKeyError:
+        # 并发导入同 id：唯一索引兜底，转为覆盖更新
+        winner = conn.find_one({"template_id": fields["template_id"]})
+        if winner:
+            conn.update_one({"_id": winner["_id"]}, {"$set": update})
+            return str(winner["_id"]), fields["template_id"], False
+        raise
 
 
 def import_dir(path, source="import_dir"):
@@ -193,6 +202,28 @@ def enabled_templates():
     valid = [d for d in docs if d.get("path") and os.path.isfile(d["path"])]
     valid.sort(key=lambda d: order.get(d.get("severity"), 99))
     return [d["path"] for d in valid]
+
+
+def seed_builtin_templates():
+    """空库时导入随镜像分发的内置模板（幂等，可重复调用）。
+
+    并发播种（多容器同时启动）由 template_id 唯一索引兜底：
+    import_dir 逐文件捕获异常，重复项计入 failed，不影响其余导入。
+    """
+    builtin_dir = Config.POC_BUILTIN_DIR
+    if not os.path.isdir(builtin_dir):
+        return {"skipped": True, "reason": "builtin dir missing: {}".format(builtin_dir)}
+    conn = utils.conn_db(TEMPLATE_COLLECTION)
+    # 先建唯一索引再导入：多容器 entrypoint 并发播种时，重复项由
+    # DuplicateKeyError 兜底（import_template 转覆盖更新），不会出现重复行
+    conn.create_index([("template_id", 1)], unique=True,
+                      name="template_id_1_unique")
+    if conn.count_documents({}) > 0:
+        return {"skipped": True, "reason": "library not empty"}
+    result = import_dir(builtin_dir, source="builtin")
+    if result["imported"]:
+        logger.info("poc builtin templates seeded: {}".format(result))
+    return dict(result, skipped=False)
 
 
 def check_binary():
@@ -280,12 +311,16 @@ def run_scan(targets, template_paths=None, severities=None, timeout=3600):
 
 
 def save_hits(task_id, scope_id, findings):
-    """命中落库 poc_result（同任务同模板同 URL 去重）。返回写入数。"""
+    """命中落库 poc_result（同任务同模板同 URL 去重）。返回写入数。
+
+    任务重跑/断点恢复会再次命中同一 URL，unique 索引
+    (task_id, template_id, matched_at) 是最终兜底：先按已存在键过滤，
+    再用 ordered=False 批量插入，撞键不拖垮整批。
+    """
     if not findings:
         return 0
     conn = utils.conn_db(HIT_COLLECTION)
     now = utils.curr_date()
-    written = 0
     seen = set()
     docs = []
     for item in findings:
@@ -305,8 +340,18 @@ def save_hits(task_id, scope_id, findings):
             "curl_command": item.get("curl_command"),
             "create_date": now,
         })
-    # 批量插入（同任务内 set 去重即可，跨任务不做全表查重）
-    if docs:
-        result = conn.insert_many(docs)
-        written = len(result.inserted_ids)
-    return written
+    existing = set()
+    for item in conn.find(
+            {"task_id": task_id},
+            {"_id": 0, "template_id": 1, "matched_at": 1}):
+        existing.add((item.get("template_id"), item.get("matched_at")))
+    docs = [d for d in docs
+            if (d["template_id"], d["matched_at"]) not in existing]
+    if not docs:
+        return 0
+    try:
+        result = conn.insert_many(docs, ordered=False)
+        return len(result.inserted_ids)
+    except BulkWriteError as exc:
+        # 并发写撞唯一索引：非重复文档已落库，取实际写入数
+        return int(exc.details.get("nInserted") or 0)

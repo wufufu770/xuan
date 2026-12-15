@@ -1,0 +1,30 @@
+id: xuanlan-jenkins-console-exposure
+
+info:
+  name: Jenkins 控制台暴露
+  author: xuanlan-builtin
+  severity: medium
+  description: Jenkins 登录页面对外可访问，可结合未授权接口或弱口令进一步利用。
+  tags:
+    - exposure
+    - jenkins
+    - ci
+    - xuanlan
+  reference:
+    - https://www.jenkins.io/
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/login"
+      - "{{BaseURL}}/jenkins/login"
+    matchers-condition: and
+    matchers:
+      - type: word
+        part: body
+        words:
+          - "Jenkins"
+        condition: or
+      - type: status
+        status:
+          - 200

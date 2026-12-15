@@ -1,0 +1,32 @@
+id: xuanlan-env-file-exposure
+
+info:
+  name: 环境变量文件暴露（.env 可读）
+  author: xuanlan-builtin
+  severity: high
+  description: 目标暴露 .env 文件，其中通常包含数据库口令、云密钥、应用密钥等敏感配置。
+  tags:
+    - exposure
+    - config
+    - xuanlan
+  reference:
+    - https://owasp.org/www-project-web-security-testing-guide/
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/.env"
+    matchers-condition: and
+    matchers:
+      - type: word
+        part: body
+        words:
+          - "APP_KEY="
+          - "DB_PASSWORD="
+          - "DATABASE_PASSWORD="
+          - "AWS_SECRET_ACCESS_KEY="
+          - "SECRET_KEY="
+        condition: or
+      - type: status
+        status:
+          - 200

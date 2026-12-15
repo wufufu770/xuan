@@ -1,0 +1,31 @@
+id: xuanlan-grafana-console-exposure
+
+info:
+  name: Grafana 控制台暴露
+  author: xuanlan-builtin
+  severity: medium
+  description: Grafana 可视化平台登录页面对外可访问，历史上多个未授权披露漏洞（CVE-2021-43798 等）。
+  tags:
+    - exposure
+    - grafana
+    - monitor
+    - xuanlan
+  reference:
+    - https://grafana.com/
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/login"
+      - "{{BaseURL}}/grafana/login"
+    matchers-condition: and
+    matchers:
+      - type: word
+        part: body
+        words:
+          - "Grafana</title>"
+          - 'window.grafana'
+        condition: or
+      - type: status
+        status:
+          - 200

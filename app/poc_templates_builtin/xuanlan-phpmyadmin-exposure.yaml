@@ -1,0 +1,30 @@
+id: xuanlan-phpmyadmin-exposure
+
+info:
+  name: phpMyAdmin 管理面板暴露
+  author: xuanlan-builtin
+  severity: medium
+  description: phpMyAdmin 数据库管理面板对外可访问，可结合弱口令直接接管数据库。
+  tags:
+    - exposure
+    - phpmyadmin
+    - mysql
+    - xuanlan
+  reference:
+    - https://www.phpmyadmin.net/
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/phpmyadmin/"
+      - "{{BaseURL}}/pma/"
+    matchers-condition: and
+    matchers:
+      - type: word
+        part: body
+        words:
+          - "phpMyAdmin"
+        condition: or
+      - type: status
+        status:
+          - 200

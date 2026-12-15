@@ -1,0 +1,30 @@
+id: xuanlan-solr-admin-exposure
+
+info:
+  name: Apache Solr Admin 控制台暴露
+  author: xuanlan-builtin
+  severity: medium
+  description: Solr 管理界面对外可访问，可查看全部 core 配置，历史上多个 RCE 利用链入口。
+  tags:
+    - exposure
+    - solr
+    - console
+    - xuanlan
+  reference:
+    - https://solr.apache.org/
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/solr/admin/"
+      - "{{BaseURL}}/admin/"
+    matchers-condition: and
+    matchers:
+      - type: word
+        part: body
+        words:
+          - "Solr Admin"
+        condition: or
+      - type: status
+        status:
+          - 200

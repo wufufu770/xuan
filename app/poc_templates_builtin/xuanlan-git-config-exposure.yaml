@@ -1,0 +1,29 @@
+id: xuanlan-git-config-exposure
+
+info:
+  name: Git 仓库配置文件暴露（.git/config）
+  author: xuanlan-builtin
+  severity: high
+  description: 目标 Web 根目录可直接读取 .git/config，攻击者可据此还原源码仓库与内部路径。
+  tags:
+    - exposure
+    - git
+    - xuanlan
+  reference:
+    - https://owasp.org/www-project-web-security-testing-guide/
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/.git/config"
+    matchers-condition: and
+    matchers:
+      - type: word
+        part: body
+        words:
+          - "[core]"
+          - "repositoryformatversion"
+        condition: and
+      - type: status
+        status:
+          - 200

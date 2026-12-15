@@ -1,0 +1,32 @@
+id: xuanlan-phpinfo-exposure
+
+info:
+  name: phpinfo 探针页面暴露
+  author: xuanlan-builtin
+  severity: medium
+  description: phpinfo() 页面对外可访问，泄露 PHP 版本、扩展、环境变量与文档根路径等信息。
+  tags:
+    - exposure
+    - php
+    - xuanlan
+  reference:
+    - https://www.php.net/manual/en/function.phpinfo.php
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/phpinfo.php"
+      - "{{BaseURL}}/info.php"
+      - "{{BaseURL}}/test.php"
+    matchers-condition: and
+    matchers:
+      - type: word
+        part: body
+        words:
+          - "phpinfo()"
+          - "PHP Extension"
+          - "Configuration File (php.ini) Path"
+        condition: or
+      - type: status
+        status:
+          - 200

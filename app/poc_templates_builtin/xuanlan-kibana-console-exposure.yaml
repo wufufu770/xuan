@@ -1,0 +1,30 @@
+id: xuanlan-kibana-console-exposure
+
+info:
+  name: Kibana 控制台暴露
+  author: xuanlan-builtin
+  severity: medium
+  description: Kibana 可视化控制台对外可访问，历史上存在路径穿越读取（CVE-2019-7609 等）利用链。
+  tags:
+    - exposure
+    - kibana
+    - elasticsearch
+    - xuanlan
+  reference:
+    - https://www.elastic.co/kibana
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/app/kibana"
+      - "{{BaseURL}}/kibana/app/kibana"
+    matchers-condition: and
+    matchers:
+      - type: word
+        part: body
+        words:
+          - "kibana"
+        condition: or
+      - type: status
+        status:
+          - 200

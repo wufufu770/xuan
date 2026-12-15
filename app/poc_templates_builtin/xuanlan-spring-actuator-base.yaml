@@ -1,0 +1,31 @@
+id: xuanlan-spring-actuator-base
+
+info:
+  name: Spring Boot Actuator 端点暴露（/actuator）
+  author: xuanlan-builtin
+  severity: high
+  description: Spring Boot Actuator 监控端点对外可访问，可能进一步暴露 health/env/heapdump 等敏感端点。
+  tags:
+    - exposure
+    - spring
+    - actuator
+    - xuanlan
+  reference:
+    - https://docs.spring.io/spring-boot/docs/current/reference/html/actuator.html
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/actuator"
+      - "{{BaseURL}}/actuator/"
+    matchers-condition: and
+    matchers:
+      - type: word
+        part: body
+        words:
+          - '"_links"'
+          - '"self"'
+        condition: and
+      - type: status
+        status:
+          - 200

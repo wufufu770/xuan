@@ -1,0 +1,30 @@
+id: xuanlan-prometheus-metrics-exposure
+
+info:
+  name: Prometheus 指标端点暴露（/metrics）
+  author: xuanlan-builtin
+  severity: medium
+  description: Prometheus /metrics 对外可读，泄露内部服务名、版本、请求量与运行时指标拓扑。
+  tags:
+    - exposure
+    - prometheus
+    - metrics
+    - xuanlan
+  reference:
+    - https://prometheus.io/docs/instrumenting/exposition_formats/
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/metrics"
+    matchers-condition: and
+    matchers:
+      - type: word
+        part: body
+        words:
+          - "# HELP"
+          - "# TYPE"
+        condition: or
+      - type: status
+        status:
+          - 200

@@ -1,0 +1,37 @@
+id: xuanlan-openapi-docs-exposure
+
+info:
+  name: OpenAPI/Swagger JSON 规范文件暴露
+  author: xuanlan-builtin
+  severity: info
+  description: API 描述文件（swagger.json / api-docs）对外可读，泄露完整接口清单，可作为接口枚举入口。
+  tags:
+    - exposure
+    - openapi
+    - api
+    - xuanlan
+  reference:
+    - https://swagger.io/specification/
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/v2/swagger.json"
+      - "{{BaseURL}}/v3/api-docs"
+    matchers-condition: and
+    matchers:
+      - type: word
+        part: body
+        words:
+          - '"swagger":'
+          - '"openapi":'
+        condition: or
+      - type: word
+        part: body
+        words:
+          - '"paths"'
+          - '"info"'
+        condition: or
+      - type: status
+        status:
+          - 200

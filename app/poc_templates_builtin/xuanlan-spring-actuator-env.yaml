@@ -1,0 +1,31 @@
+id: xuanlan-spring-actuator-env
+
+info:
+  name: Spring Boot Actuator 环境配置泄露（/actuator/env）
+  author: xuanlan-builtin
+  severity: critical
+  description: /actuator/env 对外可访问，直接泄露数据源口令、密钥等全部环境配置，属最高危暴露。
+  tags:
+    - exposure
+    - spring
+    - actuator
+    - xuanlan
+  reference:
+    - https://docs.spring.io/spring-boot/docs/current/reference/html/actuator.html
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/actuator/env"
+      - "{{BaseURL}}/env"
+    matchers-condition: and
+    matchers:
+      - type: word
+        part: body
+        words:
+          - "propertySources"
+          - "systemProperties"
+        condition: or
+      - type: status
+        status:
+          - 200

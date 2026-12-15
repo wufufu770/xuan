@@ -1,0 +1,30 @@
+id: xuanlan-nacos-console-exposure
+
+info:
+  name: Nacos 控制台暴露
+  author: xuanlan-builtin
+  severity: high
+  description: Nacos 注册配置中心控制台对外可访问，历史上存在默认口令与未授权用户列表泄露（CVE-2021-29442 等）。
+  tags:
+    - exposure
+    - nacos
+    - console
+    - xuanlan
+  reference:
+    - https://nacos.io/
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/nacos/"
+      - "{{BaseURL}}/nacos/index.html"
+    matchers-condition: and
+    matchers:
+      - type: word
+        part: body
+        words:
+          - "Nacos"
+        condition: or
+      - type: status
+        status:
+          - 200

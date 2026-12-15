@@ -6,10 +6,16 @@ import ipaddress
 from urllib.parse import urlparse
 from bson import ObjectId
 from pymongo import UpdateOne
+import logging
+
 from . import conn_db
 from .url import canonical_site_url
 from .site_scope import formal_site_query, visible_site_query
 from app.config import Config
+
+# 本模块在 app.utils.__init__ 早期被导入，不能 from app.utils import get_logger
+# （循环导入）；get_logger 底层就是名为 arlv2 的 stdlib logger，直接取同名。
+logger = logging.getLogger('arlv2')
 
 
 PREVIOUS_INDEX_SCHEMA_VERSION = "20260722_1"
@@ -910,6 +916,8 @@ def create_index():
         ],
         "domain": ["task_id", "domain", "pipeline_eligible", "wildcard_suspect"],
         "fileleak": ["task_id", "pipeline_eligible", "wildcard_suspect"],
+        "nuclei_template": [[("severity_order", 1), ("template_id", 1)]],
+        "poc_result": [[("task_id", 1), ("create_date", -1)]],
         "ip": "task_id",
         "npoc_service": "task_id",
         "site": [
@@ -983,10 +991,19 @@ def create_index():
         "domain_brute_batch_state": [
             ("task_id", 1), ("profile", 1),
             ("candidate_fingerprint", 1), ("batch_key", 1), ("batch_hash", 1)],
+        "nuclei_template": [("template_id", 1)],
+        "poc_result": [
+            ("task_id", 1), ("template_id", 1), ("matched_at", 1)],
     }
     for table, fields in unique_index_map.items():
         name = "{}_unique".format("_".join(["{}_{}".format(k, v) for k, v in fields]))
-        conn_db(table).create_index(fields, unique=True, name=name)
+        try:
+            conn_db(table).create_index(fields, unique=True, name=name)
+        except Exception as exc:
+            # 存量重复数据会让唯一索引建立失败；不能因此阻断应用启动
+            # （否则整个平台起不来），记日志后人工清理，下次启动重试
+            logger.warning("create unique index %s on %s failed: %s",
+                           name, table, exc)
 
     compound_index_map = {
         "task": [

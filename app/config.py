@@ -24,6 +24,8 @@ class Config(object):
         os.mkdir(TMP_PATH)
     # nuclei 模板 POC 库（模板 YAML 落盘 + Mongo 索引），落在仓库根 data/ 下，可用 config.yaml POC.LIBRARY_DIR 覆盖
     POC_LIBRARY_DIR = os.path.normpath(os.path.join(basedir, os.pardir, 'data', 'poc_library'))
+    # 随镜像分发的内置模板目录（空库自动播种），可用 config.yaml POC.BUILTIN_DIR 覆盖
+    POC_BUILTIN_DIR = os.path.join(basedir, 'poc_templates_builtin')
     MASSDNS_BIN = "/usr/local/bin/massdns"
     ALTERX_BIN = "/usr/local/bin/alterx"
     PUREDNS_BIN = "/usr/local/bin/puredns"

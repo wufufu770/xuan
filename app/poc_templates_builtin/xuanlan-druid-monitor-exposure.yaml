@@ -1,0 +1,30 @@
+id: xuanlan-druid-monitor-exposure
+
+info:
+  name: Alibaba Druid 监控台暴露
+  author: xuanlan-builtin
+  severity: high
+  description: Druid 连接池监控页面对外可访问，无需登录即可查看 SQL 监控、URI 监控与会话信息。
+  tags:
+    - exposure
+    - druid
+    - console
+    - xuanlan
+  reference:
+    - https://github.com/alibaba/druid/
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/druid/index.html"
+    matchers-condition: and
+    matchers:
+      - type: word
+        part: body
+        words:
+          - "Druid Stat"
+          - "Druid Monitor"
+        condition: or
+      - type: status
+        status:
+          - 200

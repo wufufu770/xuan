@@ -1,0 +1,28 @@
+id: xuanlan-ds-store-file-exposure
+
+info:
+  name: macOS .DS_Store 文件暴露
+  author: xuanlan-builtin
+  severity: low
+  description: .DS_Store 可被下载解析，泄露目录内文件清单（含已删除文件名与隐藏目录）。
+  tags:
+    - exposure
+    - macos
+    - xuanlan
+  reference:
+    - https://0day.work/parsing-dsstore-files-for-fun-and-profit/
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/.DS_Store"
+    matchers-condition: and
+    matchers:
+      - type: word
+        part: body
+        words:
+          - "Bud1"
+        condition: or
+      - type: status
+        status:
+          - 200

@@ -1,0 +1,30 @@
+id: xuanlan-directory-listing
+
+info:
+  name: 目录列表开启（Directory Listing）
+  author: xuanlan-builtin
+  severity: low
+  description: 目标开启自动目录索引，访客可直接浏览目录结构，可能暴露备份、源码与内部文件。
+  tags:
+    - exposure
+    - listing
+    - xuanlan
+  reference:
+    - https://owasp.org/www-project-web-security-testing-guide/
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}"
+    matchers-condition: and
+    matchers:
+      - type: word
+        part: body
+        words:
+          - "Index of /"
+          - "Parent Directory"
+          - "Directory listing for"
+        condition: or
+      - type: status
+        status:
+          - 200

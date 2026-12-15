@@ -1,0 +1,32 @@
+id: xuanlan-swagger-ui-exposure
+
+info:
+  name: Swagger UI 文档页面暴露
+  author: xuanlan-builtin
+  severity: medium
+  description: Swagger UI 接口文档页面对外可访问，向未授权访客展示全部接口清单与参数结构。
+  tags:
+    - exposure
+    - swagger
+    - api
+    - xuanlan
+  reference:
+    - https://swagger.io/tools/swagger-ui/
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/swagger-ui.html"
+      - "{{BaseURL}}/swagger-ui/"
+      - "{{BaseURL}}/swagger/index.html"
+    matchers-condition: and
+    matchers:
+      - type: word
+        part: body
+        words:
+          - "swagger-ui"
+          - "Swagger UI"
+        condition: or
+      - type: status
+        status:
+          - 200

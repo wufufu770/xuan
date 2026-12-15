@@ -1,0 +1,29 @@
+id: xuanlan-tomcat-manager-exposure
+
+info:
+  name: Tomcat Manager 控制台暴露
+  author: xuanlan-builtin
+  severity: high
+  description: Tomcat Web 应用管理页面对外可访问，可部署 WAR 直接获取服务器权限。
+  tags:
+    - exposure
+    - tomcat
+    - console
+    - xuanlan
+  reference:
+    - https://tomcat.apache.org/tomcat-9.0-doc/manager-howto.html
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/manager/html"
+    matchers-condition: and
+    matchers:
+      - type: word
+        part: body
+        words:
+          - "Tomcat Web Application Manager"
+        condition: or
+      - type: status
+        status:
+          - 200
