@@ -4,7 +4,7 @@ import { Button, Drawer, Field, Input, Segmented, Select, Switch, Textarea } fro
 import { StagePreview } from "../app/StagePreview";
 import { useAuth } from "../app/auth";
 import { http } from "../lib/api";
-import { capabilityOf, useCapabilities } from "../lib/capabilities";
+import { capabilityOf, describeMissing, useCapabilities } from "../lib/capabilities";
 import { useAction, useInvalidate, useList } from "../lib/query";
 import { normalizePolicy, policyStageStates } from "../lib/policy";
 import { stageStatesFrom } from "../lib/stageState";
@@ -270,7 +270,7 @@ export function TaskCreate({ open, onOpenChange }: { open: boolean; onOpenChange
                         <label
                           className="sw-item"
                           key={item.key}
-                          title={disabled ? `依赖缺失：${cap?.missing.join("；")}` : undefined}
+                          title={disabled ? `依赖缺失：${describeMissing(cap?.missing ?? [])}` : undefined}
                           style={disabled ? { opacity: 0.5 } : undefined}
                         >
                           <span>

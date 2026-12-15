@@ -37,3 +37,17 @@ export function capabilityOf(
 ): Capability | undefined {
   return view?.capabilities.find((cap) => cap.id === id);
 }
+
+/** 把后端缺失标记翻成人话：bins:ffuf → 缺二进制 ffuf、egress:* → 出站不可达 */
+export function describeMissing(missing: string[]): string {
+  return missing
+    .map((item) => {
+      if (item.startsWith("bins:")) return `缺二进制 ${item.slice(5)}`;
+      if (item.startsWith("any:")) return `缺 ${item.slice(4).replace(/\+/g, " / ")}`;
+      if (item.startsWith("egress:")) return "出站网络不可达";
+      if (item.startsWith("ai:")) return item.slice(3);
+      if (item.startsWith("poc_library:")) return item.slice(12);
+      return item;
+    })
+    .join("；");
+}

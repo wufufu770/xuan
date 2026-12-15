@@ -11,9 +11,8 @@ import shutil
 import socket
 import time
 
-from flask import current_app
-
 from app.config import Config
+from app.utils import get_logger
 
 _CACHE_TTL = 600
 _cache = {"data": None, "at": 0.0}
@@ -43,10 +42,12 @@ def _egress_ok(target):
 
 def _ai_ok():
     try:
-        from app.services.ai_judge import is_ai_enabled
+        from app.services.ai_judge import ai_enabled
 
-        return bool(is_ai_enabled())
-    except Exception:
+        return bool(ai_enabled())
+    except Exception as exc:
+        # 不静默：检查逻辑自身的错误（如函数改名未同步）要可见
+        get_logger().warning("ai capability check failed: {}".format(exc))
         return False
 
 
@@ -56,8 +57,9 @@ def _poc_library_ok():
 
         check = poc_library.check_binary()
         return bool(check.get("available")) and bool(poc_library.enabled_templates())
-    except Exception:
-        # 库模块不存在/未初始化时按缺失处理
+    except Exception as exc:
+        # 库模块不存在/未初始化时按缺失处理，但原因要可查
+        get_logger().warning("poc_library capability check failed: {}".format(exc))
         return False
 
 
@@ -67,11 +69,28 @@ def _resolve_bin(name):
     return str(getattr(Config, name, "") or "")
 
 
+# 缺失提示用友好名（Config 属性名对用户无意义）
+_BIN_LABELS = {
+    "PUREDNS_BIN": "puredns",
+    "MASSDNS_BIN": "massdns",
+    "DNSX_BIN": "dnsx",
+    "ALTERX_BIN": "alterx",
+    "SUBFINDER_BIN": "subfinder",
+    "HTTPX_BIN": "httpx",
+    "NAABU_BIN": "naabu",
+    "KATANA_BIN": "katana",
+    "KATANA_CHROME_PATH": "chrome",
+    "FFUF_BIN": "ffuf",
+    "PATH:nmap": "nmap",
+    "PATH:wih": "wih",
+}
+
+
 def _check_bins(names):
     missing = []
     for name in names:
         if not _bin_ok(_resolve_bin(name)):
-            missing.append(name)
+            missing.append("bins:{}".format(_BIN_LABELS.get(name, name)))
     return missing
 
 
@@ -102,26 +121,23 @@ CAPABILITIES = [
      "deps": {"bins_any": [["NAABU_BIN"], ["PATH:nmap"]]}},
     {"id": "ssl_cert", "label": "SSL 证书获取", "deps": {}},
     {"id": "skip_scan_cdn_ip", "label": "跳过 CDN IP", "deps": {}},
-    {"id": "site_identify", "label": "站点发现与识别",
-     "deps": {"bins": ["HTTPX_BIN"]}},
+    {"id": "site_identify", "label": "站点发现与识别", "deps": {}},
     {"id": "site_capture", "label": "站点截图",
      "deps": {"bins": ["KATANA_CHROME_PATH"]}},
-    {"id": "site_spider", "label": "站点爬虫",
-     "deps": {"bins": ["HTTPX_BIN"]}},
+    {"id": "site_spider", "label": "站点爬虫", "deps": {}},
     {"id": "search_engines", "label": "搜索引擎调用",
      "deps": {"egress": ["www.baidu.com:443", "cn.bing.com:443"]}},
     {"id": "web_info_hunter", "label": "WIH 调用",
-     "deps": {"bins": ["KATANA_CHROME_PATH"]}},
+     "deps": {"bins": ["PATH:wih"]}},
     {"id": "file_leak", "label": "目录扫描",
-     "deps": {"bins": ["KATANA_BIN", "KATANA_CHROME_PATH"]}},
+     "deps": {"bins": ["FFUF_BIN"]}},
     {"id": "wayback_backtrack", "label": "Wayback 历史回溯",
      "deps": {"egress": ["web.archive.org:443"]}},
     {"id": "bing_deep", "label": "Bing 深度搜索",
      "deps": {"bins": ["KATANA_CHROME_PATH"], "egress": ["cn.bing.com:443"]}},
     {"id": "js_deep", "label": "JS 深度分析",
      "deps": {"bins": ["KATANA_BIN", "KATANA_CHROME_PATH"]}},
-    {"id": "framework_probe", "label": "框架驱动探测",
-     "deps": {"bins": ["HTTPX_BIN"]}},
+    {"id": "framework_probe", "label": "框架驱动探测", "deps": {}},
     {"id": "ai_judge", "label": "AI 资产研判", "deps": {"ai": True}},
     {"id": "shadow_asset", "label": "影子资产识别", "deps": {}},
     {"id": "bface_discover", "label": "B 面发现", "deps": {}},
@@ -129,12 +145,16 @@ CAPABILITIES = [
     {"id": "poc_scan", "label": "POC 扫描", "deps": {"custom": "poc_library"}},
 ]
 
-# 后端已注册但尚无前端入口的功能（可见即可决策：补 UI 或确认废弃）
+# 后端已注册但尚无前端入口的功能（可见即可决策：补 UI 或确认废弃）。
+# 名单以前端 API 调用面核实过，宁缺毋滥。
 UNEXPOSED_BACKENDS = [
-    {"id": "subdomain_takeover", "area": "tasks", "note": "子域接管检测，任务管线内含实现，无 UI 开关"},
-    {"id": "github_monitor", "area": "tasks", "note": "GitHub 关键字监控，需 GITHUB_TOKEN，无配置入口"},
-    {"id": "fingerprint_crack", "area": "auth", "note": "弱口令破解（服务登录），依赖 session_pool，无入口页"},
-    {"id": "deep_learning_fingerprint", "area": "assets", "note": "AI 指纹识别实验分支，依赖 AI 配置"},
+    {"id": "entry", "area": "assets", "note": "入口资产清单（/api/entry/），任务发现的候选入口无查看页"},
+    {"id": "host_collision", "area": "assets", "note": "Host 碰撞候选管理（/api/host_collision/），建任务有开关但结果无处可看"},
+    {"id": "github_task", "area": "monitoring",
+     "note": "GitHub 关键字监控三件套（task/scheduler/monitor_result，/api/github*/），需 GITHUB_TOKEN，无页面无配置入口"},
+    {"id": "task_fofa", "area": "tasks", "note": "FOFA 任务查询（/api/task_fofa/），无页面"},
+    {"id": "appdl", "area": "enterprise", "note": "APP 下载链接聚合（/api/appdl/），旧控制台 301 后无对应页"},
+    {"id": "plugin_update", "area": "system", "note": "插件更新检查（/api/plugin_update/），无页面"},
 ]
 
 
@@ -185,10 +205,13 @@ def capability_ok(cap_id):
 
 
 def log_capabilities_summary():
-    """启动时自检输出，日志可 grep 'capabilities self-check'。"""
+    """启动时自检输出，日志可 grep 'capabilities self-check'。
+    必须用 arlv2 logger——current_app.logger 无 handler，INFO 会被 logging
+    lastResort 静默丢弃（修复前自检日志从未真正输出过）。"""
     data = get_capabilities()
     bad = [c for c in data["capabilities"] if not c["ok"]]
-    current_app.logger.info(
+    logger = get_logger()
+    logger.info(
         "capabilities self-check: %d/%d ok%s",
         len(data["capabilities"]) - len(bad),
         len(data["capabilities"]),

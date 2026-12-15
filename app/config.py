@@ -263,7 +263,8 @@ class Config(object):
     FILE_LEAK_TOP_2k = os.path.join(basedir, 'dicts/file_top_2000.txt')
     FILE_LEAK_TOP_200 = os.path.join(basedir, 'dicts/file_top_200.txt')
     FILE_LEAK_GEN_DYNAMIC = True
-    FFUF_BIN = "/usr/bin/ffuf"
+    # bin/ 目录的二进制统一由 Dockerfile 装进 /usr/local/bin（同 MASSDNS_BIN 口径）
+    FFUF_BIN = "/usr/local/bin/ffuf"
     FFUF_RATE = 80
     FFUF_LOW_INFO_RATE = 80
     FFUF_LOW_INFO_MAX_WORDS = 240

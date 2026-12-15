@@ -91,9 +91,12 @@ SEARCH_FIELDS_REGISTRY = {}
 
 def register_search_fields(ns_name, model, keyword_fields=None):
     """把 flask-restx model dict 登记进检索契约。keyword_fields 为 keyword
-    全局搜索覆盖的字段；不传则沿用 ARLResource.KEYWORD_FIELDS 默认值。"""
+    全局搜索覆盖的字段；不传则沿用 ARLResource.KEYWORD_FIELDS 默认值。
+    分页参数（page/size/order）是传输参数不是筛选字段，不入契约。"""
     field_types = {}
     for name, field in (model or {}).items():
+        if name in ("page", "size", "order"):
+            continue
         kind = type(field).__name__.lower()
         if "integer" in kind or "float" in kind:
             field_types[name] = "number"
@@ -142,8 +145,10 @@ def scope_to_task_ids(scope_id, limit=0):
 
 
 class ARLResource(Resource):
-    # keyword 全局搜索覆盖的字段；列表资源可按集合覆写
-    KEYWORD_FIELDS = ("site", "hostname", "title")
+    # keyword 全局搜索覆盖的字段；列表资源按集合覆写。
+    # 默认为空：未登记 keyword 字段的资源 keyword 不生效（避免拿 site/hostname/
+    # title 去套 github_task 之类集合，把"参数被忽略"变成"永远空结果"）
+    KEYWORD_FIELDS = ()
     # 端点在调 build_data 前已消费掉的参数（args.pop），不进 ignored_params
     CONSUMED_PARAMS = ()
 
@@ -185,7 +190,8 @@ class ARLResource(Resource):
                 {"ai_state": {"$in": ["pending", ""]}},
             ]})
         keyword = str((args or {}).get("keyword") or "").strip()
-        if keyword:
+        # KEYWORD_FIELDS 为空的资源不支持 keyword，直接忽略（生成 $or:[] 是非法查询）
+        if keyword and self.KEYWORD_FIELDS:
             kw = {"$regex": re.escape(keyword), "$options": "i"}
             query_args["$and"] = query_args.get("$and", [])
             query_args["$and"].append({"$or": [
@@ -497,6 +503,9 @@ class ARLResource(Resource):
 
 
 class SiteScopedResource(ARLResource):
+    # 站点集合的 keyword 全局搜索命中字段
+    KEYWORD_FIELDS = ("site", "hostname", "title")
+
     def get_find_projection(self, args=None, collection=None):
         return super().get_find_projection(args, collection)
 

@@ -15,28 +15,19 @@ import {
 } from "../ui";
 import { useShellTitle } from "../app/Shell";
 import { errorMessage, http } from "../lib/api";
-import { useCapabilities, type Capability } from "../lib/capabilities";
+import {
+  useCapabilities,
+  describeMissing,
+  type Capability,
+} from "../lib/capabilities";
 import { AITab } from "./Sources";
-
-function missingText(missing: string[]): string {
-  return missing
-    .map((item) => {
-      if (item.startsWith("bins:")) return `缺二进制 ${item.slice(5)}`;
-      if (item.startsWith("any:")) return `缺 ${item.slice(4).replace("+", " / ")}`;
-      if (item.startsWith("egress:")) return "出站网络不可达";
-      if (item.startsWith("ai:")) return item.slice(3);
-      if (item.startsWith("poc_library:")) return item.slice(12);
-      return item;
-    })
-    .join("；");
-}
 
 function CapabilityRow({ cap }: { cap: Capability }) {
   return (
     <div className="flex items-start gap-2 py-1.5">
       <StatusDot tone={cap.ok ? "jade" : "rose"}>{cap.label}</StatusDot>
       <span className="text-xs text-muted">
-        {cap.ok ? "可用" : missingText(cap.missing)}
+        {cap.ok ? "可用" : describeMissing(cap.missing)}
       </span>
     </div>
   );

@@ -197,6 +197,8 @@ class AIProviderDelete(ARLResource):
             Config.AI_PROVIDERS = remain
             Config.AI_ACTIVE_ID = str(ai_conf.get("ACTIVE_ID") or "")
             _sync_provider_config(data)
+            from app import capabilities
+            capabilities.invalidate_cache()
 
         logger.info("AI provider deleted: {}".format(pid))
         return build_data(_ai_config_view(), "删除成功")
@@ -227,6 +229,8 @@ class AIProviderActivate(ARLResource):
             ai_conf["ACTIVE_ID"] = pid
             Config.AI_ACTIVE_ID = pid
             _sync_provider_config(data)
+            from app import capabilities
+            capabilities.invalidate_cache()
 
         return build_data(_ai_config_view(), "已切换启用供应商")
 
