@@ -111,6 +111,7 @@ export function TaskCreate({ open, onOpenChange }: { open: boolean; onOpenChange
   const [policyId, setPolicyId] = React.useState("");
   const [options, setOptions] = React.useState<Record<string, unknown>>(customDefaults);
   const [error, setError] = React.useState("");
+  const [autoDisabled, setAutoDisabled] = React.useState<string[]>([]);
 
   React.useEffect(() => {
     if (open) {
@@ -119,6 +120,7 @@ export function TaskCreate({ open, onOpenChange }: { open: boolean; onOpenChange
       setPolicyId("");
       setOptions(customDefaults());
       setError("");
+      setAutoDisabled([]);
     }
   }, [open]);
 
@@ -129,6 +131,16 @@ export function TaskCreate({ open, onOpenChange }: { open: boolean; onOpenChange
   );
   React.useEffect(() => {
     if (!caps.data) return;
+    // 不可用的开关同步列出提示，别让"自动关闭"悄悄发生
+    setAutoDisabled(
+      SWITCH_GROUPS
+        .flatMap((group) => group.items)
+        .filter((item) => {
+          const cap = capabilityOf(caps.data, item.key);
+          return cap && !cap.ok;
+        })
+        .map((item) => item.label),
+    );
     setOptions((prev) => {
       let changed = false;
       const next = { ...prev };
@@ -148,16 +160,21 @@ export function TaskCreate({ open, onOpenChange }: { open: boolean; onOpenChange
   const effectivePolicyId = policyId || policies.items[0]?._id || "";
   const pickedPolicy = policies.items.find((item) => item._id === effectivePolicyId);
   // 策略预览与自定义开关同口径：能力依赖缺失时对应阶段置灰，
-  // 避免预览显示会执行、后端实际被门控跳过的落差
-  const policyStates = React.useMemo(() => {
-    if (!pickedPolicy) return {};
-    const states = policyStageStates(normalizePolicy(pickedPolicy.policy));
+  // 避免预览显示会执行、后端实际被门控跳过的落差；gated 是被翻灰的阶段名，用于提示
+  const policyPreview = React.useMemo(() => {
+    if (!pickedPolicy) return { states: {}, gated: [] as string[] };
+    const base = policyStageStates(normalizePolicy(pickedPolicy.policy));
+    const states = { ...base };
+    const gated: string[] = [];
     for (const item of STAGES) {
-      if (!item.option || states[item.stage] !== "enabled") continue;
+      if (!item.option || base[item.stage] !== "enabled") continue;
       const cap = capabilityOf(caps.data, item.option);
-      if (cap && !cap.ok) states[item.stage] = "disabled";
+      if (cap && !cap.ok) {
+        states[item.stage] = "disabled";
+        gated.push(item.name);
+      }
     }
-    return states;
+    return { states, gated };
   }, [pickedPolicy, caps.data]);
 
   const create = useAction(
@@ -224,7 +241,13 @@ export function TaskCreate({ open, onOpenChange }: { open: boolean; onOpenChange
       <form id="task-create" className="tc" onSubmit={submit} noValidate>
         <div className="tc__form">
           {!canWrite && <div className="xl-inline-note xl-inline-note--warn">当前角色为只读，不能创建任务。</div>}
-          <Field label="任务名称" required error={error || undefined}>
+          {error && <div className="xl-inline-note xl-inline-note--warn">{error}</div>}
+          {mode === "custom" && autoDisabled.length > 0 && (
+            <div className="xl-inline-note xl-inline-note--info">
+              依赖缺失暂不可用（开关已自动关闭）：{autoDisabled.join("、")}
+            </div>
+          )}
+          <Field label="任务名称" required>
             <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="例如：某客户 12 月资产摸排" autoFocus maxLength={80} />
           </Field>
           <Field
@@ -254,7 +277,9 @@ export function TaskCreate({ open, onOpenChange }: { open: boolean; onOpenChange
             <>
               <Field label="任务策略" required hint={pickedPolicy?.desc || undefined}>
                 <Select value={effectivePolicyId} onChange={(event) => setPolicyId(event.target.value)}>
-                  {policies.items.length === 0 && <option value="">（还没有策略）</option>}
+                  {policies.items.length === 0 && (
+                    <option value="">{policies.isLoading ? "策略加载中…" : "（还没有策略）"}</option>
+                  )}
                   {policies.items.map((item) => (
                     <option key={item._id} value={item._id}>
                       {item.name}
@@ -264,6 +289,11 @@ export function TaskCreate({ open, onOpenChange }: { open: boolean; onOpenChange
               </Field>
               {policies.items.length === 0 && !policies.isLoading && (
                 <div className="xl-inline-note xl-inline-note--info">还没有任务策略。可以切到「自定义开关」直接创建，或先到「任务策略」页新建一个。</div>
+              )}
+              {policyPreview.gated.length > 0 && (
+                <div className="xl-inline-note xl-inline-note--warn">
+                  有 {policyPreview.gated.length} 个阶段因依赖缺失不会执行：{policyPreview.gated.join("、")}
+                </div>
               )}
             </>
           ) : (
@@ -351,7 +381,7 @@ export function TaskCreate({ open, onOpenChange }: { open: boolean; onOpenChange
         </div>
 
         <aside className="tc__side">
-          <StagePreview states={mode === "policy" ? policyStates : stageStatesFrom(options)} />
+          <StagePreview states={mode === "policy" ? policyPreview.states : stageStatesFrom(options)} />
         </aside>
       </form>
     </Drawer>

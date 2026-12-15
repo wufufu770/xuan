@@ -37,7 +37,16 @@ export default function Settings() {
   useShellTitle("平台设置");
   const queryClient = useQueryClient();
   const [rechecking, setRechecking] = React.useState(false);
+  const [cooldown, setCooldown] = React.useState(0);
   const caps = useCapabilities();
+
+  // 后端 force 有 60s/worker 节流：窗口内的"重新检测"拿的是缓存，
+  // 按钮同步倒计时，避免用户点了没变化还以为坏了
+  React.useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
 
   async function recheck() {
     setRechecking(true);
@@ -49,6 +58,7 @@ export default function Settings() {
           http.get<unknown>("/api/capabilities/", { force: 1 }, signal),
       });
       await queryClient.invalidateQueries({ queryKey: ["capabilities"] });
+      setCooldown(60);
     } finally {
       setRechecking(false);
     }
@@ -68,9 +78,9 @@ export default function Settings() {
       <Panel
         title="平台能力自检"
         extra={
-          <Button size="sm" variant="ghost" onClick={recheck} disabled={rechecking}>
+          <Button size="sm" variant="ghost" onClick={recheck} disabled={rechecking || cooldown > 0}>
             <RefreshCw size={14} className={rechecking ? "animate-spin" : ""} />
-            重新检测
+            {cooldown > 0 ? `${cooldown}s 后可重新检测` : "重新检测"}
           </Button>
         }
       >
@@ -85,7 +95,12 @@ export default function Settings() {
             ))}
           </div>
         )}
-        <p className="mt-3 text-xs text-muted">
+        {caps.data?.checked_at ? (
+          <p className="mt-3 text-xs text-muted">
+            上次全量检测：{new Date(caps.data.checked_at * 1000).toLocaleString("zh-CN", { hour12: false })}
+          </p>
+        ) : null}
+        <p className="mt-1 text-xs text-muted">
           能力自检覆盖容器内二进制、出站网络、AI 配置与 POC 模板库；建任务页据此置灰不可用的开关。
         </p>
       </Panel>
