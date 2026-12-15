@@ -4,6 +4,7 @@ import { Button, Drawer, Field, Input, Segmented, Select, Switch, Textarea } fro
 import { StagePreview } from "../app/StagePreview";
 import { useAuth } from "../app/auth";
 import { http } from "../lib/api";
+import { capabilityOf, useCapabilities } from "../lib/capabilities";
 import { useAction, useInvalidate, useList } from "../lib/query";
 import { normalizePolicy, policyStageStates } from "../lib/policy";
 import { stageStatesFrom } from "../lib/stageState";
@@ -102,6 +103,7 @@ function splitTargets(text: string): string[] {
 export function TaskCreate({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { canWrite } = useAuth();
   const invalidate = useInvalidate();
+  const caps = useCapabilities();
   const [mode, setMode] = React.useState<Mode>("policy");
   const [name, setName] = React.useState("");
   const [target, setTarget] = React.useState("");
@@ -118,6 +120,27 @@ export function TaskCreate({ open, onOpenChange }: { open: boolean; onOpenChange
       setError("");
     }
   }, [open]);
+
+  // 开关键名与能力 id 一致；依赖缺失的开关置灰并自动关闭
+  const capOf = React.useCallback(
+    (key: string) => capabilityOf(caps.data, key),
+    [caps.data],
+  );
+  React.useEffect(() => {
+    if (!caps.data) return;
+    setOptions((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const key of Object.keys(next)) {
+        const cap = capabilityOf(caps.data, key);
+        if (cap && !cap.ok && Boolean(next[key])) {
+          next[key] = false;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [caps.data]);
 
   const policies = useList<PolicyItem>("/api/policy/", { page: 1, size: 100, filter: {} }, { enabled: open && mode === "policy" });
 
@@ -240,15 +263,28 @@ export function TaskCreate({ open, onOpenChange }: { open: boolean; onOpenChange
                 <div className="sw-group" key={group.title}>
                   <div className="sw-group__title">{group.title}</div>
                   <div className="sw-grid">
-                    {group.items.map((item) => (
-                      <label className="sw-item" key={item.key}>
-                        <span>{item.label}</span>
-                        <Switch
-                          checked={Boolean(options[item.key])}
-                          onCheckedChange={(checked) => setOptions((prev) => ({ ...prev, [item.key]: checked }))}
-                        />
-                      </label>
-                    ))}
+                    {group.items.map((item) => {
+                      const cap = capOf(item.key);
+                      const disabled = Boolean(cap && !cap.ok);
+                      return (
+                        <label
+                          className="sw-item"
+                          key={item.key}
+                          title={disabled ? `依赖缺失：${cap?.missing.join("；")}` : undefined}
+                          style={disabled ? { opacity: 0.5 } : undefined}
+                        >
+                          <span>
+                            {item.label}
+                            {disabled && <span className="u-muted">（不可用）</span>}
+                          </span>
+                          <Switch
+                            checked={Boolean(options[item.key])}
+                            disabled={disabled}
+                            onCheckedChange={(checked) => setOptions((prev) => ({ ...prev, [item.key]: checked }))}
+                          />
+                        </label>
+                      );
+                    })}
                     {group.title === "域名发现" && Boolean(options.domain_brute) && (
                       <label className="sw-item sw-item--select">
                         <span>爆破字典</span>

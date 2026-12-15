@@ -3,10 +3,11 @@ from flask_restx import Resource, reqparse, fields
 from bson.objectid import ObjectId
 from datetime import datetime
 from urllib.parse import quote
-from flask import make_response
+from flask import make_response, request
 import time
 
 from app.utils import conn_db as conn
+from app.utils import get_logger
 from app.utils.site_scope import (
     formal_domain_query,
     formal_pipeline_query,
@@ -70,6 +71,8 @@ base_query_fields = {
     'page': fields.Integer(description="当前页数", example=1),
     'size': fields.Integer(description="页面大小", example=10),
     'order': fields.String(description="排序字段", example='_id'),
+    # 全局关键词：命中字段由各资源 KEYWORD_FIELDS 决定（默认 site/hostname/title）
+    'keyword': fields.String(description="全局关键词"),
 }
 
 # 只能用等号进行mongo查询的字段
@@ -77,6 +80,33 @@ EQUAL_FIELDS = [
     "task_id", "task_tag", "ip_type", "scope_id", "type", "quality_state",
     "asset_quality", "asset_visibility", "verification_status", "ai_state",
 ]
+
+logger = get_logger()
+
+# 检索契约注册表：各集合可筛选字段 + keyword 全局搜索覆盖字段的单一来源。
+# 每个列表 ns 在模块加载时登记自己的 base_search_fields，/api/meta/search_fields
+# 据此下发契约，前端据此渲染筛选器（后端新增字段前端自动可见）。
+SEARCH_FIELDS_REGISTRY = {}
+
+
+def register_search_fields(ns_name, model, keyword_fields=None):
+    """把 flask-restx model dict 登记进检索契约。keyword_fields 为 keyword
+    全局搜索覆盖的字段；不传则沿用 ARLResource.KEYWORD_FIELDS 默认值。"""
+    field_types = {}
+    for name, field in (model or {}).items():
+        kind = type(field).__name__.lower()
+        if "integer" in kind or "float" in kind:
+            field_types[name] = "number"
+        elif "boolean" in kind:
+            field_types[name] = "boolean"
+        elif "list" in kind:
+            field_types[name] = "list"
+        else:
+            field_types[name] = "string"
+    SEARCH_FIELDS_REGISTRY[ns_name] = {
+        "fields": field_types,
+        "keyword_fields": list(keyword_fields or ()),
+    }
 
 
 def scope_to_task_ids(scope_id, limit=0):
@@ -112,6 +142,11 @@ def scope_to_task_ids(scope_id, limit=0):
 
 
 class ARLResource(Resource):
+    # keyword 全局搜索覆盖的字段；列表资源可按集合覆写
+    KEYWORD_FIELDS = ("site", "hostname", "title")
+    # 端点在调 build_data 前已消费掉的参数（args.pop），不进 ignored_params
+    CONSUMED_PARAMS = ()
+
     def get_parser(self, model, location='json'):
         parser = reqparse.RequestParser(bundle_errors=True)
         for name in model:
@@ -154,7 +189,7 @@ class ARLResource(Resource):
             kw = {"$regex": re.escape(keyword), "$options": "i"}
             query_args["$and"] = query_args.get("$and", [])
             query_args["$and"].append({"$or": [
-                {"site": kw}, {"hostname": kw}, {"title": kw},
+                {field: kw} for field in self.KEYWORD_FIELDS
             ]})
         for key in args:
             if key in ("scope_id", "ai_state", "keyword"):
@@ -295,12 +330,25 @@ class ARLResource(Resource):
         count = conn(collection).count_documents(query)
         items = self.build_return_items(result)
 
+        # 静默丢弃 → 显式上报：请求带了未声明的筛选参数时回传并记日志，
+        # 避免"筛选了但没生效"无感知
+        declared = (set((args or {}).keys()) | set(default_field.keys())
+                    | set(self.CONSUMED_PARAMS))
+        ignored_params = sorted(
+            key for key in request.args
+            if key not in declared and key != "token")
+        if ignored_params:
+            logger.warning(
+                "ignored filter params {} for collection {}".format(
+                    ignored_params, collection))
+
         data = {
             "page": page,
             "size": size,
             "total": count,
             "items": items,
             "query": self.serialize_query_value(query),
+            "ignored_params": ignored_params,
             "code": 200
         }
         return data
@@ -571,3 +619,5 @@ from .mcp_server import ns as mcp_ns
 from .notify_config import ns as notify_config_ns
 from .plugin_update import ns as plugin_update_ns
 from .poc import ns as poc_ns
+from .meta import ns as meta_ns
+from .capabilities import ns as capabilities_ns

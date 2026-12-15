@@ -1,5 +1,6 @@
 /** Agent / MCP：内置智能助手（SSE 流式对话，平台工具循环）与外部 MCP 接入说明。 */
 import * as React from "react";
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Bot, Send, SquarePen, Trash2 } from "lucide-react";
 
@@ -453,6 +454,26 @@ function McpTab() {
 
 /* ----------------------------------------------------------------- 页面 */
 
+function AiReadyBanner() {
+  const view = useQuery({
+    queryKey: ["ai-config"],
+    queryFn: ({ signal }) =>
+      http.get<{ ready?: boolean; enable?: boolean }>("/api/ai/config", {}, signal),
+    refetchOnWindowFocus: false,
+  });
+  if (view.isLoading || view.data?.ready) return null;
+  return (
+    <Panel className="mb-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span>AI 模型尚未配置或未启用，智能助手与 AI 研判目前不可用。</span>
+        <Link className="xl-btn xl-btn--primary xl-btn--sm" to="/settings">
+          前往平台设置配置
+        </Link>
+      </div>
+    </Panel>
+  );
+}
+
 export default function Agent() {
   useShellTitle("Agent / MCP");
   /** 支持 #/agent?tab=mcp 深链接 */
@@ -467,6 +488,7 @@ export default function Agent() {
         title="Agent / MCP"
         sub="内置智能助手可直接操作平台（查资产 / 下任务 / 出报告）；外部 AI Agent 通过 MCP 端点接入同一套工具。"
       />
+      <AiReadyBanner />
       <TabNav
         label="Agent 视图"
         items={[

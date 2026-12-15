@@ -30,6 +30,8 @@ add_github_task_fields = ns.model('AddGithubTask', {
 
 @ns.route('/')
 class ARLGithubTask(ARLResource):
+    CONSUMED_PARAMS = ("keyword", "name")
+
     parser = get_arl_parser(base_search_fields, location='args')
 
     @auth

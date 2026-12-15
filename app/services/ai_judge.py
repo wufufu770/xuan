@@ -87,12 +87,21 @@ def get_active_provider():
     return None
 
 
+def ai_enable_flag():
+    """AI 总开关：实时读 yaml（写配置的 worker 只更新了自己的内存副本，
+    gunicorn 多 worker 下其余 worker 只认落盘数据）。"""
+    ai = _load_yaml_ai()
+    if "ENABLE" in ai:
+        return bool(ai.get("ENABLE"))
+    return bool(getattr(Config, "AI_ENABLE", False))
+
+
 def ai_enabled():
     provider = get_active_provider()
     if not provider:
         return False
     return (
-        bool(getattr(Config, "AI_ENABLE", False)) and
+        ai_enable_flag() and
         bool(str(provider.get("api_key") or "").strip()) and
         bool(str(provider.get("base_url") or "").strip()) and
         bool(str(provider.get("model") or "").strip())
@@ -128,7 +137,7 @@ def ai_chat(prompt, system_prompt="", temperature=0.2, max_tokens=2048,
     provider = provider or get_active_provider()
     if not provider:
         return False, "", "AI 未启用或凭证未配置"
-    if not bool(getattr(Config, "AI_ENABLE", False)):
+    if not ai_enable_flag():
         return False, "", "AI 研判未启用（AI 与集成页可开启）"
 
     fmt = str(provider.get("format") or "openai").lower()

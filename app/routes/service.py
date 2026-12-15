@@ -1,6 +1,6 @@
 from flask_restx import Resource, Api, reqparse, fields, Namespace
 from app.utils import get_logger, auth
-from . import base_query_fields, ARLResource, get_arl_parser
+from . import base_query_fields, ARLResource, get_arl_parser, register_search_fields
 
 ns = Namespace('service', description="系统服务信息")
 
@@ -17,9 +17,15 @@ base_search_fields = {
 
 base_search_fields.update(base_query_fields)
 
+register_search_fields("service", base_search_fields,
+                       keyword_fields=("service_name", "service_info.ip",
+                                       "service_info.product"))
+
 
 @ns.route('/')
 class ARLService(ARLResource):
+    KEYWORD_FIELDS = ("service_name", "service_info.ip", "service_info.product")
+
     parser = get_arl_parser(base_search_fields, location='args')
 
     @auth

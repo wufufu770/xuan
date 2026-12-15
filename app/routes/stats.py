@@ -58,6 +58,9 @@ class StatsSummary(ARLResource):
             "wih_url_clues": count('wih', {"record_type": "url"}),
             "sensitive_findings": count('wih', {
                 "record_type": {"$nin": ["domain", "all_url", "url"]}}),
+            "cips": count('cip'),
+            "services": count('service'),
+            "npoc_services": count('npoc_service'),
             "vulns": vulns,
             "tasks": tasks,
             "running_tasks": running_tasks,

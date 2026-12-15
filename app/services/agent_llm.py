@@ -16,7 +16,8 @@ import requests
 from app.config import Config
 from app.utils import get_logger
 from app.services.ai_judge import (
-    get_active_provider, _chat_endpoint, _request_headers, _redact)
+    get_active_provider, ai_enable_flag, _chat_endpoint, _request_headers,
+    _redact)
 
 logger = get_logger()
 
@@ -33,7 +34,7 @@ def chat_messages(messages, tools=None, temperature=0.2, max_tokens=4096,
     provider = provider or get_active_provider()
     if not provider:
         return False, None, "AI 未启用或凭证未配置（AI 配置页）"
-    if not bool(getattr(Config, "AI_ENABLE", False)):
+    if not ai_enable_flag():
         return False, None, "AI 未启用（AI 配置页可开启）"
     fmt = str(provider.get("format") or "openai").lower()
     base = str(provider.get("base_url") or "").strip().rstrip("/")

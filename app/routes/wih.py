@@ -1,6 +1,8 @@
 from flask_restx import fields, Namespace
 from app.utils import get_logger, auth
-from . import ARLResource, base_query_fields, FormalPipelineResource, get_arl_parser
+from . import (
+    ARLResource, base_query_fields, FormalPipelineResource, get_arl_parser,
+    register_search_fields)
 from bson import ObjectId
 from urllib.parse import urlparse
 from app.modules import ErrorMsg
@@ -27,6 +29,9 @@ base_search_fields = {
 
 
 base_search_fields.update(base_query_fields)
+
+register_search_fields("wih", base_search_fields,
+                       keyword_fields=("content", "site", "url_site"))
 
 
 def _url_site_from_content(content):
@@ -64,6 +69,8 @@ def enrich_wih_items(items):
 
 @ns.route('/')
 class ARLWebInfoHunter(FormalPipelineResource):
+    KEYWORD_FIELDS = ("content", "site", "url_site")
+
     parser = get_arl_parser(base_search_fields, location='args')
 
     @auth

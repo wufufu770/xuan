@@ -56,17 +56,19 @@ def _provider_view(p):
 
 
 def _ai_config_view():
-    from app.services.ai_judge import get_providers, get_active_provider_id
+    from app.services.ai_judge import (
+        get_providers, get_active_provider_id, ai_enable_flag)
 
     providers = [_provider_view(p) for p in get_providers()]
     active_id = str(get_active_provider_id() or "")
     ready = any(p["id"] == active_id and p["configured"] and p["base_url"] and p["model"]
                 for p in providers)
+    enabled = ai_enable_flag()
     return {
-        "enable": bool(Config.AI_ENABLE),
+        "enable": enabled,
         "active_id": active_id,
         "providers": providers,
-        "ready": ready and bool(Config.AI_ENABLE),
+        "ready": ready and enabled,
     }
 
 
@@ -157,6 +159,9 @@ class AIConfig(ARLResource):
             ai_conf["ENABLE"] = True
             Config.AI_ENABLE = True
             _sync_provider_config(data)
+            # AI 能力状态变化，立即失效能力注册表缓存
+            from app import capabilities
+            capabilities.invalidate_cache()
 
         logger.info("AI provider saved: {} ({})".format(pid, fmt))
         return build_data(_ai_config_view(), "保存成功，已启用该供应商")

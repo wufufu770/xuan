@@ -4,7 +4,9 @@ from flask_restx import Resource, Api, reqparse, fields, Namespace
 from app.utils import get_logger, auth
 from app.modules import ErrorMsg
 from app import utils
-from . import ARLResource, base_query_fields, SiteScopedResource, get_arl_parser
+from . import (
+    ARLResource, base_query_fields, SiteScopedResource, get_arl_parser,
+    register_search_fields)
 
 
 ns = Namespace('site', description="站点信息")
@@ -36,6 +38,9 @@ base_search_fields = {
 site_search_fields = copy.copy(base_search_fields)
 
 base_search_fields.update(base_query_fields)
+
+register_search_fields("site", site_search_fields,
+                       keyword_fields=("site", "hostname", "title"))
 
 
 @ns.route('/')

@@ -33,6 +33,8 @@ base_search_fields.update(base_query_fields)
 
 
 class AssetWihResource(ARLResource):
+    CONSUMED_PARAMS = ("keyword",)
+
     def build_db_query(self, args):
         args = dict(args or {})
         keyword = str(args.pop("keyword", "") or "").strip()

@@ -5,7 +5,18 @@ import { ASSET_TABS, type AssetTab } from "../app/nav";
 import { useShellTitle } from "../app/Shell";
 import { useSummary } from "../app/LiveTasks";
 import { useListState } from "../lib/listState";
-import { CertTable, ClueTable, DomainTable, FileleakTable, IpTable, SiteTable, UrlTable } from "./assets/AssetTables";
+import {
+  CertTable,
+  CipTable,
+  ClueTable,
+  DomainTable,
+  FileleakTable,
+  IpTable,
+  NpocTable,
+  ServiceTable,
+  SiteTable,
+  UrlTable,
+} from "./assets/AssetTables";
 import { SensitivePanel } from "./assets/SensitivePanel";
 
 const HINTS: Record<AssetTab, string> = {
@@ -17,6 +28,9 @@ const HINTS: Record<AssetTab, string> = {
   fileleak: "目录扫描、历史快照、搜索引擎与框架探测发现的敏感路径。",
   sensitive: "从 URL 与线索中按规则识别出的高风险接口。",
   clue: "WEB Info Hunter 从页面与 JS 中抽取的域名、接口等线索。",
+  cip: "解析到同一 C 段的域名统计，用于判断相邻资产。",
+  service: "端口扫描与服务识别得到的系统服务明细。",
+  npoc: "服务协议识别（python 实现）得到的协议与目标。",
 };
 
 export default function Assets() {
@@ -36,6 +50,9 @@ export default function Assets() {
         url: summary.data.urls,
         sensitive: summary.data.sensitive_findings,
         clue: summary.data.wih,
+        cip: summary.data.cips,
+        service: summary.data.services,
+        npoc: summary.data.npoc_services,
       }
     : {};
 
@@ -56,6 +73,9 @@ export default function Assets() {
       {current === "fileleak" && <FileleakTable state={state} />}
       {current === "sensitive" && <SensitivePanel state={state} />}
       {current === "clue" && <ClueTable state={state} />}
+      {current === "cip" && <CipTable state={state} />}
+      {current === "service" && <ServiceTable state={state} />}
+      {current === "npoc" && <NpocTable state={state} />}
     </div>
   );
 }

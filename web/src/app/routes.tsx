@@ -23,6 +23,7 @@ const Changes = React.lazy(() => import("../pages/Changes"));
 const Enterprise = React.lazy(() => import("../pages/Enterprise"));
 const Runtime = React.lazy(() => import("../pages/Runtime"));
 const Poc = React.lazy(() => import("../pages/Poc"));
+const Settings = React.lazy(() => import("../pages/Settings"));
 
 function Page({ children }: { children: React.ReactNode }) {
   return (
@@ -60,6 +61,7 @@ export function AppRoutes() {
           <Route path="/fingerprints" element={<Page><Fingerprints /></Page>} />
           <Route path="/users" element={<Page><Users /></Page>} />
           <Route path="/sources" element={<Page><Sources /></Page>} />
+          <Route path="/settings" element={<Page><Settings /></Page>} />
           <Route path="/notify" element={<Page><Notify /></Page>} />
           <Route path="/sessions" element={<Page><Sessions /></Page>} />
           <Route path="/agent" element={<Page><Agent /></Page>} />

@@ -4,7 +4,7 @@ from app.utils import get_logger, auth
 from app import utils
 from app.utils.site_scope import formal_domain_query
 from app.modules import ErrorMsg
-from . import base_query_fields, ARLResource, get_arl_parser
+from . import base_query_fields, ARLResource, get_arl_parser, register_search_fields
 
 ns = Namespace('domain', description="域名信息")
 
@@ -21,8 +21,13 @@ base_search_fields = {
 
 base_search_fields.update(base_query_fields)
 
+register_search_fields("domain", base_search_fields,
+                       keyword_fields=("domain", "record", "ips"))
+
 
 class DomainScopedResource(ARLResource):
+    KEYWORD_FIELDS = ("domain", "record", "ips")
+
     def build_db_query(self, args):
         return formal_domain_query(super().build_db_query(args))
 

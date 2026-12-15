@@ -6,7 +6,7 @@ from flask_restx import Resource, Api, reqparse, fields, Namespace
 from bson import ObjectId
 from app import celerytask
 from app.utils import get_logger, auth
-from . import base_query_fields, ARLResource, get_arl_parser, conn
+from . import base_query_fields, ARLResource, get_arl_parser, conn, register_search_fields
 from app import utils
 from app.modules import TaskStatus, ErrorMsg, TaskSyncStatus, CeleryAction, TaskTag, TaskType
 from app.helpers import get_options_by_policy_id, submit_task_task, get_scope_by_scope_id, check_target_in_scope
@@ -65,6 +65,9 @@ base_search_task_fields = {
 }
 
 base_search_task_fields.update(base_query_fields)
+
+register_search_fields("task", base_search_task_fields,
+                       keyword_fields=("name", "target"))
 
 search_task_fields = ns.model('SearchTask', base_search_task_fields)
 
@@ -278,6 +281,9 @@ def _normalize_task_stage_item(item, index):
 
 @ns.route('/')
 class ARLTask(ARLResource):
+    KEYWORD_FIELDS = ("name", "target")
+    CONSUMED_PARAMS = ("query", "status")
+
     parser = get_arl_parser(search_task_fields, location='args')
 
     @auth

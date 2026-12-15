@@ -1,6 +1,6 @@
 from flask_restx import fields, Namespace
 from app.utils import get_logger, auth
-from . import base_query_fields, ARLResource, get_arl_parser
+from . import base_query_fields, ARLResource, get_arl_parser, register_search_fields
 
 ns = Namespace('stat_finger', description="指纹统计信息")
 
@@ -14,9 +14,14 @@ base_search_fields = {
 
 base_search_fields.update(base_query_fields)
 
+register_search_fields("stat_finger", base_search_fields,
+                       keyword_fields=("name",))
+
 
 @ns.route('/')
 class ARLStatFingerprint(ARLResource):
+    KEYWORD_FIELDS = ("name",)
+
     parser = get_arl_parser(base_search_fields, location='args')
 
     @auth

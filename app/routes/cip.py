@@ -1,6 +1,6 @@
 from flask_restx import Resource, Api, reqparse, fields, Namespace
 from app.utils import get_logger, auth
-from . import base_query_fields, ARLResource, get_arl_parser
+from . import base_query_fields, ARLResource, get_arl_parser, register_search_fields
 
 ns = Namespace('cip', description="C段 ip 统计信息")
 
@@ -15,9 +15,14 @@ base_search_fields = {
 
 base_search_fields.update(base_query_fields)
 
+register_search_fields("cip", base_search_fields,
+                       keyword_fields=("cidr_ip",))
+
 
 @ns.route('/')
 class ARLCIPList(ARLResource):
+    KEYWORD_FIELDS = ("cidr_ip",)
+
     parser = get_arl_parser(base_search_fields, location='args')
 
     @auth

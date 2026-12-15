@@ -2,7 +2,7 @@ import re
 from bson import ObjectId
 from flask_restx import Resource, Api, reqparse, fields, Namespace
 from app.utils import get_logger, auth
-from . import base_query_fields, ARLResource, get_arl_parser
+from . import base_query_fields, ARLResource, get_arl_parser, register_search_fields
 from app import utils
 from app.modules import ErrorMsg
 
@@ -16,7 +16,7 @@ base_search_fields = {
     'cert.subject_dn': fields.String(description="主题名称"),
     'cert.issuer_dn': fields.String(description="签发者名称"),
     'keyword': fields.String(description="全局关键词(IP/主题名称/签发者名称)"),
-    'cert.serial_number ': fields.String(description="序列号"),
+    'cert.serial_number': fields.String(description="序列号"),
     'cert.validity.start': fields.String(description="开始时间"),
     'cert.validity.end': fields.String(description="结束时间"),
     'cert.fingerprint.sha256': fields.String(description="SHA-256"),
@@ -29,9 +29,14 @@ base_search_fields = {
 
 base_search_fields.update(base_query_fields)
 
+register_search_fields("cert", base_search_fields,
+                       keyword_fields=("ip", "cert.subject_dn", "cert.issuer_dn"))
+
 
 @ns.route('/')
 class ARLCert(ARLResource):
+    CONSUMED_PARAMS = ("keyword",)
+
     parser = get_arl_parser(base_search_fields, location='args')
 
     def build_db_query(self, args):

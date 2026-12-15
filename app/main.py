@@ -128,6 +128,21 @@ api.add_namespace(routes.mcp_ns)
 api.add_namespace(routes.integration_ns)
 api.add_namespace(routes.plugin_update_ns)
 api.add_namespace(routes.poc_ns)
+api.add_namespace(routes.meta_ns)
+api.add_namespace(routes.capabilities_ns)
+
+# 启动自检：日志 grep 'capabilities self-check' 可见缺失依赖。
+# 后台线程执行——出站探测最坏情形每目标 3s，不能拖慢 worker 启动
+import threading
+
+
+def _capabilities_self_check():
+    from app import capabilities as _capabilities
+    with arl_app.app_context():
+        _capabilities.log_capabilities_summary()
+
+
+threading.Thread(target=_capabilities_self_check, daemon=True).start()
 
 
 arl_update()

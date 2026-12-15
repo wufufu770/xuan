@@ -36,6 +36,8 @@ add_domain_fields = ns.model('addAssetDomain',  {
 
 
 class AssetDomainResource(ARLResource):
+    CONSUMED_PARAMS = ("keyword",)
+
     def build_db_query(self, args):
         args = dict(args or {})
         keyword = str(args.pop("keyword", "") or "").strip()

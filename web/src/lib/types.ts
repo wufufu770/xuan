@@ -34,6 +34,9 @@ export interface Summary {
   wih_all_urls: number;
   wih_url_clues: number;
   sensitive_findings: number;
+  cips: number;
+  services: number;
+  npoc_services: number;
   vulns: number;
   tasks: number;
   running_tasks: number;
@@ -455,6 +458,44 @@ export interface ClueItem {
   discovered_from?: string;
   task_id?: string;
   save_date?: string;
+  [key: string]: unknown;
+}
+
+export interface CipItem {
+  _id: string;
+  cidr_ip?: string;
+  ip_count?: number;
+  domain_count?: number;
+  task_id?: string;
+  save_date?: string;
+  update_date?: string;
+  [key: string]: unknown;
+}
+
+export interface ServiceItem {
+  _id: string;
+  service_name?: string;
+  service_info?: {
+    ip?: string;
+    port_id?: number;
+    version?: string;
+    product?: string;
+  };
+  task_id?: string;
+  save_date?: string;
+  update_date?: string;
+  [key: string]: unknown;
+}
+
+export interface NpocServiceItem {
+  _id: string;
+  scheme?: string;
+  host?: string;
+  port?: string;
+  target?: string;
+  task_id?: string;
+  save_date?: string;
+  update_date?: string;
   [key: string]: unknown;
 }
 

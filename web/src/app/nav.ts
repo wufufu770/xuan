@@ -18,6 +18,7 @@ import {
   History,
   KeyRound,
   LayoutDashboard,
+  Settings as SettingsIcon,
   SlidersHorizontal,
   Terminal,
   Users,
@@ -68,6 +69,7 @@ export const NAV: NavGroup[] = [
       { to: "/notify", label: "通知设置", icon: Bell, keywords: "notify webhook 钉钉 企业微信 邮件" },
       { to: "/sessions", label: "会话池", icon: AppWindow, keywords: "session 登录 cookie" },
       { to: "/agent", label: "Agent / MCP", icon: Terminal, keywords: "agent mcp 工具 对话" },
+      { to: "/settings", label: "平台设置", icon: SettingsIcon, keywords: "settings 设置 ai 模型 能力 自检 配置" },
     ],
   },
   {
@@ -90,6 +92,9 @@ export const ASSET_TABS = [
   { key: "fileleak", label: "文件泄漏" },
   { key: "sensitive", label: "敏感接口" },
   { key: "clue", label: "资产线索" },
+  { key: "cip", label: "C 段" },
+  { key: "service", label: "服务" },
+  { key: "npoc", label: "协议识别" },
 ] as const;
 
 export type AssetTab = (typeof ASSET_TABS)[number]["key"];

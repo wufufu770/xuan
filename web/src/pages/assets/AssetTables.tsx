@@ -1,4 +1,4 @@
-/** 资产表：域名、站点、IP、证书、URL、文件泄漏、资产线索。资产库和任务详情共用。 */
+/** 资产表：域名、站点、IP、证书、URL、文件泄漏、资产线索、C 段、服务。资产库和任务详情共用。 */
 import * as React from "react";
 import { Link } from "react-router-dom";
 import { Download, Trash2, X } from "lucide-react";
@@ -9,7 +9,18 @@ import { saveFromApi } from "../../lib/download";
 import { fmtBytes, fmtDate, shortId } from "../../lib/format";
 import { useAction, useInvalidate, useList } from "../../lib/query";
 import type { ListState } from "../../lib/listState";
-import type { CertItem, ClueItem, DomainItem, FileleakItem, IpItem, SiteItem, UrlItem } from "../../lib/types";
+import type {
+  CertItem,
+  CipItem,
+  ClueItem,
+  DomainItem,
+  FileleakItem,
+  IpItem,
+  NpocServiceItem,
+  ServiceItem,
+  SiteItem,
+  UrlItem,
+} from "../../lib/types";
 import { RecordDrawer, type FieldSpec } from "./RecordDrawer";
 
 interface TableProps {
@@ -1007,6 +1018,220 @@ export function ClueTable({ state, fixed }: TableProps) {
         subtitle="WEB Info Hunter"
         record={detail}
         fields={CLUE_FIELDS}
+        size="lg"
+      />
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------- C 段统计 */
+
+const CIP_FIELDS: FieldSpec[] = [
+  { key: "cidr_ip", label: "C 段", mono: true },
+  { key: "ip_count", label: "IP 个数" },
+  { key: "domain_count", label: "域名个数" },
+  { key: "task_id", label: "任务", render: (value) => <TaskLink taskId={value} /> },
+  { key: "save_date", label: "首次发现" },
+  { key: "update_date", label: "最近更新" },
+];
+
+export function CipTable({ state, fixed }: TableProps) {
+  const [detail, setDetail] = React.useState<CipItem | null>(null);
+  const field = state.extra.sf ?? "cidr_ip";
+  const filter: Query = { ...fixed, ...(state.keyword ? { [field]: state.keyword } : {}) };
+  const list = useList<CipItem>("/api/cip/", { page: state.page, size: state.size, filter });
+
+  const columns: Column<CipItem>[] = [
+    {
+      key: "cidr_ip",
+      title: "C 段",
+      mono: true,
+      render: (row) => (
+        <LinkCell onClick={() => setDetail(row)}>
+          <span className="xl-cell-main" title={row.cidr_ip}>
+            {row.cidr_ip || <span className="u-dim">—</span>}
+          </span>
+        </LinkCell>
+      ),
+    },
+    { key: "ip_count", title: "IP 个数", align: "right", render: (row) => row.ip_count ?? <span className="u-dim">—</span> },
+    { key: "domain_count", title: "域名个数", align: "right", render: (row) => row.domain_count ?? <span className="u-dim">—</span> },
+    { key: "task_id", title: "任务", render: (row) => <TaskLink taskId={row.task_id} /> },
+  ];
+
+  return (
+    <div className="xl-section">
+      <div className="filters">
+        <FieldSearch state={state} fields={[{ key: "cidr_ip", label: "C 段" }]} />
+        <span className="u-grow" />
+      </div>
+      <Table
+        columns={columns}
+        rows={list.items}
+        rowKey={(row) => row._id}
+        loading={list.isLoading}
+        error={list.error}
+        onRetry={() => void list.refetch()}
+      />
+      <Pager page={state.page} size={state.size} total={list.total} onPageChange={state.setPage} onSizeChange={state.persisted ? state.setSize : undefined} />
+      <RecordDrawer
+        open={detail !== null}
+        onOpenChange={(open) => !open && setDetail(null)}
+        title={detail?.cidr_ip ?? ""}
+        subtitle="C 段统计"
+        record={detail}
+        fields={CIP_FIELDS}
+        size="lg"
+      />
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------- 系统服务 */
+
+const SERVICE_FIELDS: FieldSpec[] = [
+  { key: "service_name", label: "服务" },
+  { key: "service_info.ip", label: "IP", mono: true },
+  { key: "service_info.port_id", label: "端口" },
+  { key: "service_info.product", label: "产品" },
+  { key: "service_info.version", label: "版本" },
+  { key: "task_id", label: "任务", render: (value) => <TaskLink taskId={value} /> },
+  { key: "save_date", label: "首次发现" },
+  { key: "update_date", label: "最近更新" },
+];
+
+export function ServiceTable({ state, fixed }: TableProps) {
+  const [detail, setDetail] = React.useState<ServiceItem | null>(null);
+  const field = state.extra.sf ?? "service_info.ip";
+  const filter: Query = { ...fixed, ...(state.keyword ? { [field]: state.keyword } : {}) };
+  const list = useList<ServiceItem>("/api/service/", { page: state.page, size: state.size, filter });
+
+  const columns: Column<ServiceItem>[] = [
+    {
+      key: "service_info.ip",
+      title: "IP:端口",
+      mono: true,
+      render: (row) => {
+        const info = row.service_info ?? {};
+        const text = info.ip ? `${info.ip}:${info.port_id ?? "?"}` : "—";
+        return (
+          <LinkCell onClick={() => setDetail(row)}>
+            <span className="xl-cell-main" title={text}>
+              {text}
+            </span>
+          </LinkCell>
+        );
+      },
+    },
+    { key: "service_name", title: "服务", render: (row) => (row.service_name ? <Tag>{row.service_name}</Tag> : <span className="u-dim">—</span>) },
+    { key: "service_info.product", title: "产品", render: (row) => <span className="u-muted">{row.service_info?.product || "—"}</span> },
+    { key: "service_info.version", title: "版本", render: (row) => <span className="u-muted">{row.service_info?.version || "—"}</span> },
+    { key: "task_id", title: "任务", render: (row) => <TaskLink taskId={row.task_id} /> },
+  ];
+
+  return (
+    <div className="xl-section">
+      <div className="filters">
+        <FieldSearch
+          state={state}
+          fields={[
+            { key: "service_info.ip", label: "IP" },
+            { key: "service_name", label: "服务" },
+            { key: "service_info.product", label: "产品" },
+          ]}
+        />
+        <span className="u-grow" />
+      </div>
+      <Table
+        columns={columns}
+        rows={list.items}
+        rowKey={(row) => row._id}
+        loading={list.isLoading}
+        error={list.error}
+        onRetry={() => void list.refetch()}
+      />
+      <Pager page={state.page} size={state.size} total={list.total} onPageChange={state.setPage} onSizeChange={state.persisted ? state.setSize : undefined} />
+      <RecordDrawer
+        open={detail !== null}
+        onOpenChange={(open) => !open && setDetail(null)}
+        title={detail?.service_info ? `${detail.service_info.ip ?? ""}:${detail.service_info.port_id ?? ""}` : ""}
+        subtitle="系统服务"
+        record={detail}
+        fields={SERVICE_FIELDS}
+        size="lg"
+      />
+    </div>
+  );
+}
+
+/* ---------------------------------------------------- 服务协议识别（nPoC） */
+
+const NPOC_FIELDS: FieldSpec[] = [
+  { key: "scheme", label: "协议" },
+  { key: "host", label: "主机", mono: true },
+  { key: "port", label: "端口" },
+  { key: "target", label: "目标", mono: true },
+  { key: "task_id", label: "任务", render: (value) => <TaskLink taskId={value} /> },
+  { key: "save_date", label: "首次发现" },
+  { key: "update_date", label: "最近更新" },
+];
+
+export function NpocTable({ state, fixed }: TableProps) {
+  const [detail, setDetail] = React.useState<NpocServiceItem | null>(null);
+  const field = state.extra.sf ?? "host";
+  const filter: Query = { ...fixed, ...(state.keyword ? { [field]: state.keyword } : {}) };
+  const list = useList<NpocServiceItem>("/api/npoc_service/", { page: state.page, size: state.size, filter });
+
+  const columns: Column<NpocServiceItem>[] = [
+    {
+      key: "host",
+      title: "主机:端口",
+      mono: true,
+      render: (row) => {
+        const text = row.host ? `${row.host}:${row.port ?? "?"}` : row.target || "—";
+        return (
+          <LinkCell onClick={() => setDetail(row)}>
+            <span className="xl-cell-main u-truncate" style={{ maxWidth: 320 }} title={text}>
+              {text}
+            </span>
+          </LinkCell>
+        );
+      },
+    },
+    { key: "scheme", title: "协议", render: (row) => (row.scheme ? <Tag>{row.scheme}</Tag> : <span className="u-dim">—</span>) },
+    { key: "target", title: "目标", mono: true, render: (row) => <span className="u-muted">{row.target || "—"}</span> },
+    { key: "task_id", title: "任务", render: (row) => <TaskLink taskId={row.task_id} /> },
+  ];
+
+  return (
+    <div className="xl-section">
+      <div className="filters">
+        <FieldSearch
+          state={state}
+          fields={[
+            { key: "host", label: "主机" },
+            { key: "scheme", label: "协议" },
+            { key: "target", label: "目标" },
+          ]}
+        />
+        <span className="u-grow" />
+      </div>
+      <Table
+        columns={columns}
+        rows={list.items}
+        rowKey={(row) => row._id}
+        loading={list.isLoading}
+        error={list.error}
+        onRetry={() => void list.refetch()}
+      />
+      <Pager page={state.page} size={state.size} total={list.total} onPageChange={state.setPage} onSizeChange={state.persisted ? state.setSize : undefined} />
+      <RecordDrawer
+        open={detail !== null}
+        onOpenChange={(open) => !open && setDetail(null)}
+        title={detail?.host ? `${detail.host}:${detail.port ?? ""}` : "服务协议识别"}
+        subtitle="服务协议识别"
+        record={detail}
+        fields={NPOC_FIELDS}
         size="lg"
       />
     </div>

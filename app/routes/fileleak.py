@@ -2,7 +2,9 @@ import re
 from bson import ObjectId
 from flask_restx import Resource, Api, reqparse, fields, Namespace
 from app.utils import get_logger, auth
-from . import base_query_fields, ARLResource, FormalPipelineResource, get_arl_parser
+from . import (
+    base_query_fields, ARLResource, FormalPipelineResource, get_arl_parser,
+    register_search_fields)
 from app import utils
 from app.modules import ErrorMsg
 from app.services.pathDiscovery import redirect_destination_metadata
@@ -32,6 +34,9 @@ base_search_fields = {
 
 base_search_fields.update(base_query_fields)
 
+register_search_fields("fileleak", base_search_fields,
+                       keyword_fields=("url", "site", "title"))
+
 
 def apply_fileleak_defaults(args):
     if args.get("include_templates") is None:
@@ -40,6 +45,8 @@ def apply_fileleak_defaults(args):
 
 
 class FileLeakResource(FormalPipelineResource):
+    CONSUMED_PARAMS = ("keyword",)
+
     def build_db_query(self, args):
         args = dict(args or {})
         keyword = str(args.pop("keyword", "") or "").strip()

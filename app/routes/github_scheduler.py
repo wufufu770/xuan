@@ -62,6 +62,8 @@ def _add_github_scheduler(args):
 
 @ns.route('/')
 class ARLGithubScheduler(ARLResource):
+    CONSUMED_PARAMS = ("keyword", "name")
+
     parser = get_arl_parser(base_search_fields, location='args')
 
     @auth

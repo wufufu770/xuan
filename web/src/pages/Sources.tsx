@@ -419,7 +419,8 @@ function AIProviderDrawer({
   );
 }
 
-function AITab() {
+/** AI 供应商接入（也在设置中心页复用） */
+export function AITab() {
   const invalidate = useInvalidate();
   const toast = useToast();
   const { canWrite } = useAuth();

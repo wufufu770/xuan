@@ -1,6 +1,6 @@
 from flask_restx import Resource, Api, reqparse, fields, Namespace
 from app.utils import get_logger, auth
-from . import base_query_fields, ARLResource, get_arl_parser
+from . import base_query_fields, ARLResource, get_arl_parser, register_search_fields
 from app.modules import ErrorMsg
 from app import utils
 from bson import ObjectId
@@ -18,9 +18,14 @@ base_search_fields = {
 
 base_search_fields.update(base_query_fields)
 
+register_search_fields("policy", base_search_fields,
+                       keyword_fields=("name",))
+
 
 @ns.route('/')
 class ARLPolicy(ARLResource):
+    KEYWORD_FIELDS = ("name",)
+
     parser = get_arl_parser(base_search_fields, location='args')
 
     @auth
