@@ -75,7 +75,8 @@ class NotifyConfig(ARLResource):
     save_model = ns.model('NotifyConfigSave', {
         'channel': fields.String(required=True, enum=list(CHANNELS.keys()),
                                  description="渠道"),
-        'fields': fields.Raw(required=True, description="字段键值（展示名为键）"),
+        # clear=true 时不要求 fields（清空只需渠道名）
+        'fields': fields.Raw(required=False, description="字段键值（展示名为键）"),
         'clear': fields.Boolean(default=False, description="清空该渠道"),
     })
 
