@@ -95,6 +95,7 @@ export const ASSET_TABS = [
   { key: "cip", label: "C 段" },
   { key: "service", label: "服务" },
   { key: "npoc", label: "协议识别" },
+  { key: "supply", label: "供应链" },
 ] as const;
 
 export type AssetTab = (typeof ASSET_TABS)[number]["key"];

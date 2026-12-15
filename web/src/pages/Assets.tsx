@@ -18,6 +18,7 @@ import {
   UrlTable,
 } from "./assets/AssetTables";
 import { SensitivePanel } from "./assets/SensitivePanel";
+import { SupplyPanel } from "./assets/SupplyPanel";
 
 const HINTS: Record<AssetTab, string> = {
   domain: "解析出过的域名及其记录值。泛解析、仅证书匹配等候选记录不计入。",
@@ -31,6 +32,7 @@ const HINTS: Record<AssetTab, string> = {
   cip: "解析到同一 C 段的域名统计，用于判断相邻资产。",
   service: "端口扫描与服务识别得到的系统服务明细。",
   npoc: "服务协议识别（python 实现）得到的协议与目标。",
+  supply: "供应链反查：按 favicon 哈希、标题或 IP 段在测绘引擎中找同类资产并回流。",
 };
 
 export default function Assets() {
@@ -76,6 +78,7 @@ export default function Assets() {
       {current === "cip" && <CipTable state={state} />}
       {current === "service" && <ServiceTable state={state} />}
       {current === "npoc" && <NpocTable state={state} />}
+      {current === "supply" && <SupplyPanel />}
     </div>
   );
 }
