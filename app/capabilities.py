@@ -11,11 +11,17 @@ import shutil
 import socket
 import time
 
+from concurrent.futures import ThreadPoolExecutor
+
 from app.config import Config
 from app.utils import get_logger
 
 _CACHE_TTL = 600
 _cache = {"data": None, "at": 0.0}
+
+# force 重查节流：出站探测每目标最坏 3s，防止 force 接口被高频拉起探测
+_FORCE_MIN_INTERVAL = 60
+_last_force = 0.0
 
 # 出站探测目标只选 443/80 常规端口，TLS 握手成功与否不影响判定
 _EGRESS_TIMEOUT = 3.0
@@ -158,38 +164,56 @@ UNEXPOSED_BACKENDS = [
 ]
 
 
+def _evaluate_cap(cap):
+    """单个能力的依赖检查（bins 本地毫秒级；egress 最坏 3s）。"""
+    missing = []
+    deps = cap.get("deps", {})
+    missing.extend(_check_bins(deps.get("bins", [])))
+    for group in deps.get("bins_any", []):
+        if not any(_bin_ok(_resolve_bin(n)) for n in group):
+            missing.append("any:{}".format("+".join(group)))
+    missing.extend(_check_egress(deps.get("egress", [])))
+    if deps.get("ai") and not _ai_ok():
+        missing.append("ai:未配置可用的大模型供应商")
+    if deps.get("custom") == "poc_library" and not _poc_library_ok():
+        missing.append("poc_library:模板库为空")
+    return {
+        "id": cap["id"],
+        "label": cap["label"],
+        "ok": not missing,
+        "missing": missing,
+    }
+
+
 def get_capabilities(force=False):
-    """返回全部功能能力及缺失项；缓存 10 分钟，force=True 强制重查。"""
+    """返回全部功能能力及缺失项；缓存 10 分钟。
+
+    force=True 强制重查，但有 60s 节流：出站探测最坏每目标 3s，
+    不节流时任何登录用户都能用 force 反复打满 socket。节流窗口内的
+    force 退化为普通读（缓存 10 分钟内直接回缓存）。节流按 worker
+    进程各自记账，N 个 worker 窗口内最多 N 次真实重查。
+    各能力并行检查，全量重查耗时从串行最坏 ~20s 降到最慢单项 ~3s。
+    """
+    global _last_force
     now = time.time()
+    if force and _cache["data"] and now - _last_force < _FORCE_MIN_INTERVAL:
+        # 节流窗口内的 force 退化为普通读（下面命中缓存即返回）
+        force = False
     if not force and _cache["data"] and now - _cache["at"] < _CACHE_TTL:
         return _cache["data"]
 
-    results = []
-    for cap in CAPABILITIES:
-        missing = []
-        deps = cap.get("deps", {})
-        missing.extend(_check_bins(deps.get("bins", [])))
-        for group in deps.get("bins_any", []):
-            if not any(_bin_ok(_resolve_bin(n)) for n in group):
-                missing.append("any:{}".format("+".join(group)))
-        missing.extend(_check_egress(deps.get("egress", [])))
-        if deps.get("ai") and not _ai_ok():
-            missing.append("ai:未配置可用的大模型供应商")
-        if deps.get("custom") == "poc_library" and not _poc_library_ok():
-            missing.append("poc_library:模板库为空")
-        results.append({
-            "id": cap["id"],
-            "label": cap["label"],
-            "ok": not missing,
-            "missing": missing,
-        })
-
-    _cache["data"] = {
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(_evaluate_cap, CAPABILITIES))
+    data = {
         "capabilities": results,
         "unexposed_backends": UNEXPOSED_BACKENDS,
         "checked_at": int(now),
     }
-    return _cache["data"]
+    _cache["data"] = data
+    _cache["at"] = now
+    if force:
+        _last_force = now
+    return data
 
 
 def invalidate_cache():

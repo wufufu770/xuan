@@ -8,6 +8,7 @@ import { capabilityOf, describeMissing, useCapabilities } from "../lib/capabilit
 import { useAction, useInvalidate, useList } from "../lib/query";
 import { normalizePolicy, policyStageStates } from "../lib/policy";
 import { stageStatesFrom } from "../lib/stageState";
+import { STAGES } from "../lib/task";
 import { DOMAIN_BRUTE_TYPES, POLICY_DEFAULTS, PORT_SCAN_TYPES, type PolicyItem } from "../lib/types";
 
 type Mode = "policy" | "custom";
@@ -146,10 +147,18 @@ export function TaskCreate({ open, onOpenChange }: { open: boolean; onOpenChange
 
   const effectivePolicyId = policyId || policies.items[0]?._id || "";
   const pickedPolicy = policies.items.find((item) => item._id === effectivePolicyId);
-  const policyStates = React.useMemo(
-    () => (pickedPolicy ? policyStageStates(normalizePolicy(pickedPolicy.policy)) : {}),
-    [pickedPolicy],
-  );
+  // 策略预览与自定义开关同口径：能力依赖缺失时对应阶段置灰，
+  // 避免预览显示会执行、后端实际被门控跳过的落差
+  const policyStates = React.useMemo(() => {
+    if (!pickedPolicy) return {};
+    const states = policyStageStates(normalizePolicy(pickedPolicy.policy));
+    for (const item of STAGES) {
+      if (!item.option || states[item.stage] !== "enabled") continue;
+      const cap = capabilityOf(caps.data, item.option);
+      if (cap && !cap.ok) states[item.stage] = "disabled";
+    }
+    return states;
+  }, [pickedPolicy, caps.data]);
 
   const create = useAction(
     async (vars: { mode: Mode; name: string; target: string; policyId: string; options: Record<string, unknown> }) => {

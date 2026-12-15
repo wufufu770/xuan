@@ -64,6 +64,26 @@ def normalize_task_options(options):
     if not Config.ENABLE_NMAP_OS_DETECTION:
         options["os_detection"] = False
 
+    return _capability_gate(options)
+
+
+def _capability_gate(options):
+    """依赖缺失的能力强制关闭。
+
+    策略模式/自定义开关/API 直调/Agent submit_task/任务恢复全走
+    normalize_task_options，在这里门控即全覆盖。单项检查有 10 分钟缓存，
+    正常开销可忽略；被关闭的选项记 warning 日志可查。
+    """
+    from app import capabilities
+
+    gated = []
+    for key in BOOLEAN_OPTION_FIELDS:
+        if options.get(key) and not capabilities.capability_ok(key):
+            options[key] = False
+            gated.append(key)
+    if gated:
+        logger.warning(
+            "capability gate disabled options {} (deps missing)".format(gated))
     return options
 
 
