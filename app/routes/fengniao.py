@@ -78,6 +78,10 @@ def _safe_float(value, default, minimum, maximum):
 
 
 def _error(exc, code=500):
+    # 配置类错误（如 token 未配置）属客户端配置问题，返回 400 而非 500，
+    # 避免前端把"未配置"当成服务端故障
+    if code == 500 and isinstance(exc, fengniao.FengniaoError):
+        code = 400
     return _ret({"error": str(exc)}, message=str(exc), code=code)
 
 
