@@ -285,6 +285,43 @@ export interface TaskScheduleItem {
   [key: string]: unknown;
 }
 
+/* -------------------------------------------------------- GitHub 泄露监控 */
+
+export interface GithubSchedulerItem {
+  _id: string;
+  name: string;
+  keyword: string;
+  cron: string;
+  next_run_date: string;
+  /** running / stop */
+  status: string;
+  run_number: number;
+  last_run_date: string;
+  [key: string]: unknown;
+}
+
+export interface GithubTaskItem {
+  _id: string;
+  name: string;
+  keyword: string;
+  start_time: string;
+  end_time: string;
+  /** waiting / done / error / stop */
+  status: string;
+  [key: string]: unknown;
+}
+
+export interface GithubResultItem {
+  _id: string;
+  path: string;
+  repo_full_name: string;
+  human_content: string;
+  keyword: string;
+  github_scheduler_id?: string;
+  github_task_id?: string;
+  [key: string]: unknown;
+}
+
 /* ------------------------------------------------------------------ 指纹 */
 
 export interface FingerprintItem {

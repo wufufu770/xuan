@@ -12,6 +12,7 @@ const Policies = React.lazy(() => import("../pages/Policies"));
 const Assets = React.lazy(() => import("../pages/Assets"));
 const Scopes = React.lazy(() => import("../pages/Scopes"));
 const Schedules = React.lazy(() => import("../pages/Schedules"));
+const GitHubMonitor = React.lazy(() => import("../pages/GitHubMonitor"));
 const Fingerprints = React.lazy(() => import("../pages/Fingerprints"));
 const Users = React.lazy(() => import("../pages/Users"));
 const Sources = React.lazy(() => import("../pages/Sources"));
@@ -58,6 +59,7 @@ export function AppRoutes() {
           <Route path="/assets/:tab" element={<Page><Assets /></Page>} />
           <Route path="/scopes" element={<Page><Scopes /></Page>} />
           <Route path="/schedules" element={<Page><Schedules /></Page>} />
+          <Route path="/github" element={<Page><GitHubMonitor /></Page>} />
           <Route path="/fingerprints" element={<Page><Fingerprints /></Page>} />
           <Route path="/users" element={<Page><Users /></Page>} />
           <Route path="/sources" element={<Page><Sources /></Page>} />
