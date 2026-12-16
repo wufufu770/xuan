@@ -13,6 +13,7 @@ from .baseThread import BaseThread
 
 logger = utils.get_logger()
 from .autoTag import auto_tag
+from .humanFingerprint import apply_human_fingerprints
 from app.utils import http_req, normal_url
 from .observerWard import observer_ward_fingerprint_batch
 from .resourceBudget import acquire as acquire_resource_budget
@@ -466,6 +467,8 @@ class FetchSite(BaseThread):
             item.setdefault("finger", [])
             item.setdefault("tag", [])
         observer_completed_keys = self.merge_observer_ward_fingerprints(site_info_list)
+        # 人工指纹规则（fingerprint 集合）在此应用；空规则库零开销
+        apply_human_fingerprints(site_info_list)
         auto_tag(site_info_list)
         for item in site_info_list:
             item["fetch_site_complete"] = self.is_reusable_http_result(item)

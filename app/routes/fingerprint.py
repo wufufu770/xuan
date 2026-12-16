@@ -11,6 +11,7 @@ from app import utils
 from app.modules import ErrorMsg
 from app.services import check_expression_with_error
 from app.services import check_expression
+from app.services.humanFingerprint import invalidate_human_rules_cache
 from . import base_query_fields, ARLResource, get_arl_parser
 
 ns = Namespace('fingerprint', description="指纹信息")
@@ -72,6 +73,8 @@ class ARLFingerprint(ARLResource):
         }
 
         utils.conn_db('fingerprint').insert_one(data)
+        # 规则库变了，扫描端 30s 规则缓存立即失效
+        invalidate_human_rules_cache()
 
         finger_id = str(data.pop('_id'))
 
@@ -98,6 +101,7 @@ class DeleteARLFinger(ARLResource):
         for _id in id_list:
             query = {'_id': ObjectId(_id)}
             utils.conn_db('fingerprint').delete_one(query)
+        invalidate_human_rules_cache()
 
         return utils.build_ret(ErrorMsg.Success, {'_id': id_list})
 
@@ -196,6 +200,8 @@ class UploadARLFinger(ARLResource):
 
                 utils.conn_db('fingerprint').insert_one(data)
 
+            if success_cnt or update_cnt:
+                invalidate_human_rules_cache()
             return utils.build_ret(ErrorMsg.Success, {'error_cnt': error_cnt,
                                                       'repeat_cnt': repeat_cnt,
                                                       'success_cnt': success_cnt,
