@@ -159,7 +159,8 @@ docker compose -f deploy/docker-compose.yml --env-file deploy/credentials.env up
 ├── tests/               # 测试
 ├── tools/               # 第三方二进制与 hostcollision 引擎源码
 ├── Disclaimer.md        # 免责声明
-├── LICENSE              # 许可证
+├── LICENSE              # AGPL-3.0 许可证全文
+├── LICENSE.md           # 许可说明与第三方组件归因
 └── version.txt          # 版本号（当前 v3.0.0）
 ```
 
@@ -170,4 +171,11 @@ docker compose -f deploy/docker-compose.yml --env-file deploy/credentials.env up
 
 ## 八、许可证
 
-[LICENSE](LICENSE) —— 个人与组织内部使用免费；再分发、商用或 SaaS 化需获得作者授权。
+本项目采用 **[GNU AGPL-3.0](LICENSE)** 许可证发布：
+
+- 任何用途（个人 / 企业内部 / 商业）均可免费使用、修改、再分发；
+- 修改与衍生版本必须同样以 AGPL-3.0 开源；
+- 将本软件（含修改版）作为**网络服务**对外提供时，须按 AGPL 第 13 条向服务使用者提供对应源代码；
+- 第三方组件（上游 ARL 等）按其原许可证归因，详见 [LICENSE.md](LICENSE.md)。
+
+使用即表示接受 [Disclaimer.md](Disclaimer.md) 免责声明。
