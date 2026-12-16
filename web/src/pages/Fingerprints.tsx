@@ -28,7 +28,7 @@ import { useAction, useInvalidate, useList } from "../lib/query";
 import { fmtDate, fmtNum } from "../lib/format";
 import type { FingerprintItem, StatFingerItem } from "../lib/types";
 
-const RULE_HINT = '关键字 body="网页内容" / title="标题" / header="响应头" / icon_hash="哈希值"，用 || 表示或；每段引号内要超过 6 个字符。';
+const RULE_HINT = '关键字 body="网页内容" / title="标题" / header="响应头" / icon_hash="哈希值"，用 || 表示或；每段含引号总长须超过 6 个字符（中文关键词至少 5 个字，如 "一站式电子元器件"）。';
 
 type TabKey = "rules" | "stats";
 
