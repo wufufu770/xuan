@@ -123,7 +123,8 @@ BUILTIN_RULE_GROUPS = [
         "tag_code": "file_read", "location": "param", "weight": 20,
         "keywords": (
             "path", "filepath", "file_path", "filename", "file_name", "file", "dir", "directory",
-            "template", "page", "document", "resource",
+            # page 是最常见的分页参数，纳入会误伤所有分页 URL
+            "template", "document", "resource",
         ),
     },
     {
