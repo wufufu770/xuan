@@ -65,8 +65,16 @@ class FetchSite(BaseThread):
             "reused_site_count": 0,
             "reused_probe_count": 0,
             "probed_target_count": 0,
+            "redirect_followup_count": 0,
             "output_count": 0,
         }
+        # 跨主机但同注册域的跳转目标（如 szlcsc.com -> www.szlcsc.com）：
+        # 探活只跟随同主机跳转，302 会被标"无效"收场，真站点丢失。
+        # 这里收集同 fld 跳转目标，主批次结束后补一轮探活。
+        self.pending_redirect_sites = set()
+        self._known_site_keys = {self.site_key(site) for site in normalized_sites}
+        self._redirect_followup_cap = int(getattr(
+            Config, "FETCH_SITE_REDIRECT_FOLLOWUP_CAP", 50))
         if self.observer_ward_enable is None:
             self.observer_ward_enable = getattr(Config, "OBSERVER_WARD_ENABLE", False)
         if http_timeout is None:
@@ -365,7 +373,45 @@ class FetchSite(BaseThread):
         elif not site_info["ip"]:
             site_info["ip"] = hostname
 
+        self._record_redirect_followup(site_info, item)
         return site_info
+
+    def _record_redirect_followup(self, site_info, item):
+        """同注册域的跨主机跳转目标回灌为待探活候选（如 apex -> www）。
+
+        探活阶段只跟随同主机跳转（httpx -follow-host-redirects / python
+        同名比较），跨到子域就停；不回灌的话 302 页面标"无效"后真站点
+        丢失。仅在跳转目标的注册域与来源一致时收录，绝不跟随外域。
+        """
+        location = str((site_info or {}).get("location") or "").strip()
+        source_site = str((site_info or {}).get("site") or "")
+        if not location or not source_site:
+            return
+        try:
+            target = normal_url(location)
+            parsed = urlparse(target or location)
+        except (TypeError, ValueError):
+            return
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return
+        source_hostname = str(urlparse(source_site).hostname or "").lower()
+        if not source_hostname:
+            return
+        source_fld = utils.get_fld(source_hostname)
+        target_hostname = parsed.hostname.lower()
+        if not source_fld:
+            # 来源本身不是域名（IP 目标），跳转目标是否在域内无从判断
+            return
+        target_fld = utils.get_fld(target_hostname)
+        if not target_fld or target_fld != source_fld:
+            return
+        key = self.site_key(target)
+        if not key or key in self._known_site_keys:
+            return
+        if len(self.pending_redirect_sites) >= self._redirect_followup_cap:
+            return
+        self._known_site_keys.add(key)
+        self.pending_redirect_sites.add(target)
 
     @staticmethod
     def site_key(site):
@@ -545,7 +591,54 @@ class FetchSite(BaseThread):
                     deduped[key] = item
             self.process_site_info_batch(list(deduped.values()), batch_index, total_batches)
 
+        self.process_redirect_followups()
+
         return self.site_info_list
+
+    def process_redirect_followups(self):
+        """补一轮同注册域跳转目标的探活与站点识别（单轮、有上限、不递归）。"""
+        targets = [site for site in self.pending_redirect_sites if site]
+        self.pending_redirect_sites = set()
+        if not targets or self.task_stopped():
+            return
+
+        reusable = self.load_reusable_site_map()
+        followup_info = []
+        to_probe = []
+        for target in targets:
+            cached = reusable.get(self.site_key(target))
+            if not cached:
+                to_probe.append(target)
+                continue
+            reuse_kind = cached.get("_reuse_kind")
+            cached = dict(cached)
+            cached.pop("_reuse_kind", None)
+            if reuse_kind == "site":
+                cached["site"] = normal_url(cached.get("site")) or cached.get("site")
+                followup_info.append(cached)
+            else:
+                site_info = self.build_site_info_from_httpx(cached)
+                if site_info:
+                    followup_info.append(site_info)
+
+        if to_probe:
+            with acquire_resource_budget("tool:httpx", task_id=self.task_id, stage="fetch_site"):
+                results = self.run_httpx_batch(to_probe)
+            for result in results:
+                site_info = self.build_site_info_from_httpx(result)
+                if site_info:
+                    followup_info.append(site_info)
+
+        deduped = {}
+        for item in followup_info:
+            key = self.site_key(item.get("site"))
+            if key:
+                deduped[key] = item
+        if deduped:
+            self.meta["redirect_followup_count"] += len(deduped)
+            logger.info("fetch_site redirect followups:{} task_id:{}".format(
+                len(deduped), self.task_id))
+            self.process_site_info_batch(list(deduped.values()), 1, 1)
 
     def build_observer_ward_fingerprint(self, name):
         return {
