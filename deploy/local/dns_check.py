@@ -55,7 +55,7 @@ def parse_answers(data):
 if __name__ == '__main__':
     import sys
 
-    domain = sys.argv[1] if len(sys.argv) > 1 else 'mro.szlcsc.com'
+    domain = sys.argv[1] if len(sys.argv) > 1 else 'www.example.com'
     for ns in ['223.5.5.5', '119.29.29.29', '114.114.114.114', '8.8.8.8']:
         result = parse_answers(dns_query(ns, domain))
         print(ns, '->', result, flush=True)

@@ -21,7 +21,7 @@ services:
       arl-net:
         ipv4_address: 172.31.0.53
     healthcheck:
-      test: ["CMD-SHELL", "nslookup -timeout=5 szlcsc.com 127.0.0.1 || exit 1"]
+      test: ["CMD-SHELL", "nslookup -timeout=5 example.com 127.0.0.1 || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 5

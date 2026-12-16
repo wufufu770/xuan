@@ -68,7 +68,7 @@ class FetchSite(BaseThread):
             "redirect_followup_count": 0,
             "output_count": 0,
         }
-        # 跨主机但同注册域的跳转目标（如 szlcsc.com -> www.szlcsc.com）：
+        # 跨主机但同注册域的跳转目标（如 example.com -> www.example.com）：
         # 探活只跟随同主机跳转，302 会被标"无效"收场，真站点丢失。
         # 这里收集同 fld 跳转目标，主批次结束后补一轮探活。
         self.pending_redirect_sites = set()

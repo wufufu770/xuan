@@ -91,12 +91,12 @@ def test_ai_judge_rejects_oversize_batch(web):
 def test_github_scheduler_add_creates_task(web):
     resp = web["client"].post(
         "/api/github_scheduler/",
-        json={"name": "监控A", "keyword": "wufufu770", "cron": "0 0 * * *"},
+        json={"name": "监控A", "keyword": "test-example-org", "cron": "0 0 * * *"},
         headers=H)
     assert resp.status_code == 200
     body = resp.get_json()
     assert body["code"] == 200
-    doc = web["db"].conn_db("github_scheduler").find_one({"keyword": "wufufu770"})
+    doc = web["db"].conn_db("github_scheduler").find_one({"keyword": "test-example-org"})
     assert doc and doc["name"] == "监控A" and doc["status"] == "running"
 
 

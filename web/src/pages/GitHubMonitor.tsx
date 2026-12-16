@@ -289,7 +289,7 @@ function MonitorTab({ tokenReady }: { tokenReady: boolean | undefined }) {
           <Field
             label="监控关键字"
             required
-            hint="GitHub 代码搜索语法，例如 szlcsc.com password"
+            hint="GitHub 代码搜索语法，例如 example.com password"
           >
             <Input
               value={form.keyword}
@@ -562,7 +562,7 @@ function TaskTab({ tokenReady }: { tokenReady: boolean | undefined }) {
           <Field label="名称" required>
             <Input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="例如：临时排查某关键字" />
           </Field>
-          <Field label="搜索关键字" required hint="GitHub 代码搜索语法，例如 szlcsc.com password">
+          <Field label="搜索关键字" required hint="GitHub 代码搜索语法，例如 example.com password">
             <Input
               value={form.keyword}
               onChange={(event) => setForm({ ...form, keyword: event.target.value })}
